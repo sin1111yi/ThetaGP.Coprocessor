@@ -21,28 +21,20 @@
 
 #include "ui/pages/pages.h"
 
-#include "ui/theme.h"
+#include "ui/model.h"
+#include "ui/settings.h"
+#include "ui/widgets/page_frame.h"
 
 namespace ThetaGP::Ui::Pages {
 
-using Theme::colour;
-using Theme::surface;
-using Theme::text;
-
 void drawOptions(lv_obj_t *parent, uint8_t selected) {
-  static const char *keys[4] = {"usb.input_mode", "led.bri", "map.socd",
-                                "usb.wired_report_hz"};
-  for (int i = 0; i < 4; ++i) {
-    lv_obj_t *row = surface(parent, 8, 15 + i * 22, 404, 19);
-    lv_obj_set_style_radius(row, 5, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    if ((uint8_t)i == selected) {
-      Theme::fill(row, Theme::SURFACE_HI);
-    } else {
-      lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    }
-    text(row, keys[i], &lv_font_montserrat_12,
-         (uint8_t)i == selected ? Theme::TEXT : Theme::MUTED, 10, 1, 300);
+  const uint8_t profile = Settings::activeProfile();
+  for (uint8_t i = 0; i < Settings::COUNT; ++i) {
+    char value[24];
+    Settings::format(profile, i, value, sizeof value);
+    Widgets::settingRow(parent, i * 24, 404, Settings::name(i), value,
+                         i == selected,
+                         profile != 0 && profile <= Settings::PROFILE_MAX);
   }
 }
 

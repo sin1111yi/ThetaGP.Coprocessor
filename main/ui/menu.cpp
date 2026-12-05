@@ -21,12 +21,17 @@
 
 #include "ui/menu.h"
 
+#include <algorithm>
+#include <cstdio>
+
 #include "ui/model.h"
 #include "ui/pages/home.h"
 #include "ui/pages/pages.h"
 #include "ui/profile/profile.h"
 #include "ui/splash.h"
+#include "ui/settings.h"
 #include "ui/theme.h"
+#include "ui/widgets/page_frame.h"
 
 namespace ThetaGP::Ui {
 
@@ -46,12 +51,15 @@ static const Page *s_page;
 static const Page *s_stack[6];
 static uint8_t s_depth;
 static uint8_t s_selected;
+static Settings::Editor s_options;
+static Settings::MappingEditor s_mapping;
 
 // ── pages ──
 
 static const Page PAGE_MONITOR = {"Monitor", Pages::drawMonitor, NULL, 0};
 static const Page PAGE_OPTIONS = {"Options", Pages::drawOptions, NULL, 4};
-static const Page PAGE_MAPPING = {"Mapping", Pages::drawMapping, NULL, 16};
+static const Page PAGE_MAPPING = {
+    "Mapping", Pages::drawMapping, NULL, Settings::KEY_COUNT};
 static const Page PAGE_PROFILES = {"Profiles", Pages::drawProfiles, NULL, 3};
 static const Page PAGE_ABOUT = {"About", Pages::drawAbout, NULL, 0};
 
@@ -72,6 +80,7 @@ static void render(void) {
   Splash::drop();
   Home::free();
   Profile::free();
+  Pages::dropMapping();
   lv_obj_clean(s_root);
 
   if (s_inProfile) {
@@ -86,13 +95,23 @@ static void render(void) {
     return;
   }
 
-  lv_obj_t *body = lv_obj_create(s_root);
-  lv_obj_remove_style_all(body);
-  lv_obj_set_pos(body, 0, 0);
-  lv_obj_set_size(body, 420, 116);
-
-  text(s_root, "BOOT  next   hold  open", &lv_font_montserrat_12, Theme::MUTED,
-       10, 124, 300);
+  char context[64] = {};
+  const bool editable = s_page == &PAGE_OPTIONS || s_page == &PAGE_MAPPING;
+  if (editable) {
+    const uint8_t profile = Settings::activeProfile();
+    const char *state = profile > Settings::PROFILE_MAX ? "Unavailable"
+        : profile ? "Preview" : "Read-only";
+    std::snprintf(context, sizeof context, "%s / %s",
+                   model().profile_name, state);
+  } else if (s_page == &PAGE_MONITOR) {
+    std::snprintf(context, sizeof context, "%s",
+                   model().peer_id[0] ? model().peer_id : "No main board");
+  } else {
+    std::snprintf(context, sizeof context, "%s", "Device information");
+  }
+  lv_obj_t *body = Widgets::pageFrame(s_root, s_page->title, context);
+  s_options.foreground();
+  s_mapping.foreground();
 
   if (s_page->draw != NULL) {
     s_page->draw(body, s_selected);
@@ -129,6 +148,14 @@ static void show(const Page *page) {
 }
 
 static void move(int step) {
+  if (s_options.isOpen()) {
+    s_options.move(step);
+    return;
+  }
+  if (s_mapping.isOpen()) {
+    s_mapping.move(step);
+    return;
+  }
   if (s_inProfile) {
     Profile::move(step);
     return;
@@ -140,6 +167,12 @@ static void move(int step) {
   if (s_page->count == 0) {
     return;
   }
+  if (s_page == &PAGE_MAPPING) {
+    s_selected = (uint8_t)std::clamp<int>(s_selected + step, 0,
+                                         Settings::KEY_COUNT - 1);
+    Pages::refreshMapping(s_selected, true);
+    return;
+  }
   s_selected = (uint8_t)((s_selected + s_page->count + step) % s_page->count);
   render();
 }
@@ -149,6 +182,16 @@ void next() { move(1); }
 void prev() { move(-1); }
 
 void enter() {
+  if (s_options.isOpen()) {
+    s_options.accept();
+    refresh();
+    return;
+  }
+  if (s_mapping.isOpen()) {
+    s_mapping.accept();
+    refresh();
+    return;
+  }
   if (s_inProfile) {
     Profile::enter();
     return;
@@ -168,6 +211,21 @@ void enter() {
     return;
   }
 
+  if (s_page == &PAGE_OPTIONS) {
+    if (Settings::activeProfile() > Settings::PROFILE_MAX) {
+      return;
+    }
+    s_options.open(lv_screen_active(), Settings::activeProfile(),
+                    model().profile_name, s_selected);
+    return;
+  }
+  if (s_page == &PAGE_MAPPING) {
+    if (Settings::activeProfile() > Settings::PROFILE_MAX) {
+      return;
+    }
+    s_mapping.open(lv_screen_active(), Settings::activeProfile(), s_selected);
+    return;
+  }
   if (s_page == &PAGE_PROFILES) {
     setProfile((uint8_t)(s_selected + 1), 3, Pages::profileName(s_selected));
     render();
@@ -187,6 +245,16 @@ void enter() {
 }
 
 void back() {
+  if (s_options.isOpen()) {
+    s_options.back();
+    refresh();
+    return;
+  }
+  if (s_mapping.isOpen()) {
+    s_mapping.back();
+    refresh();
+    return;
+  }
   if (s_inProfile) {
     // One step back inside the level is the level's own; no step left is the
     // way out of it.

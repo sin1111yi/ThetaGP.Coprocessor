@@ -20,8 +20,8 @@
  */
 
 // The main page: the names on the left, the rail in the middle, the chosen
-// page's parameters on the right and the link's names at the foot of that
-// column. The pages themselves belong to the menu that shows them.
+// page's headline and supporting facts on the right. The pages themselves
+// belong to the menu that shows them.
 
 #pragma once
 
@@ -29,20 +29,17 @@
 
 namespace ThetaGP::Ui::Home {
 
-// Fills `root` with the page. `free()` runs before the root is cleaned: the
-// link line's pixels live outside LVGL's own heap.
+// Fills `root` with the page. `free()` stops both springs before root is cleaned.
 void build(lv_obj_t *root);
 void free(void);
 
-// Places the names for the place the column has settled on, and refills the
-// parameters from the model.
+// Places the names and rail for the current spring position.
 void layout(void);
 
 // Repaints the column for the model as it now stands.
 void refresh(void);
 
-// The place the column has settled on, and the two ways it moves: one place
-// with the spring, or straight there.
+// The intended selection, available immediately even while the cards animate.
 int selected(void);
 void step(int step);
 

@@ -34,7 +34,6 @@ namespace ThetaGP::Ui::Profile::Data {
 inline constexpr int kRows = 4;
 inline constexpr int kMenuRows = 5;
 inline constexpr int kMenuOptions = 3;
-inline constexpr int kSettingRows = 4;
 
 // The most names the level carries: the factory profile, the store's, and the
 // plus a profile is made from.
@@ -52,18 +51,5 @@ bool isActive(uint8_t index);
 
 // The lines the column carries, for the profile the menu is open on.
 void menuBlock(uint8_t name, char out[kRows][2][40], int top);
-
-// The lines a settings list carries: the key with the value it holds, or the
-// values one of them offers.
-void listBlock(bool values, uint8_t setting, uint8_t valueRow,
-               char out[kRows][2][40], int top);
-
-// The setting a window line belongs to, and the values it offers.
-const char *settingName(uint8_t setting);
-uint8_t valueCount(uint8_t setting);
-
-// Which value a setting currently holds.
-uint8_t valuePick(uint8_t setting);
-void setValuePick(uint8_t setting, uint8_t value);
 
 } // namespace ThetaGP::Ui::Profile::Data

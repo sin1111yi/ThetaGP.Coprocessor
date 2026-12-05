@@ -31,7 +31,7 @@ namespace {
 // The right column's place in the level.
 constexpr int kX = 200;
 constexpr int kWidth = 215;
-constexpr int kY = (140 - Cards::HEIGHT) / 2;
+constexpr int kY = 26;
 
 static_assert(Data::kRows == Cards::ROWS,
               "the column and the window carry the same lines");
@@ -59,7 +59,7 @@ void fill(uint8_t name, int top, int mark) {
 
 } // namespace
 
-void build(lv_obj_t *parent) { s_column.build(parent, kX, kY, kWidth); }
+void build(lv_obj_t *parent) { s_column.build(parent, kX, kY, kWidth, 24); }
 
 void drop(void) { s_column.drop(); }
 

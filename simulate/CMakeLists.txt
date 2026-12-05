@@ -24,7 +24,7 @@ cmake_minimum_required(VERSION 3.16)
 project(thetagp_simulate C CXX)
 
 set(CMAKE_C_STANDARD 11)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -84,11 +84,11 @@ if(THETAGP_SDL2_BUNDLED)
   set(THETAGP_SDL2 SDL2::SDL2)
 endif()
 
-add_executable(simulate
-  main_sim.cpp
+set(THETAGP_UI_SOURCES
   ../main/ui/assets/logo.c
   ../main/ui/menu.cpp
   ../main/ui/model.cpp
+  ../main/ui/settings.cpp
   ../main/ui/pages/about.cpp
   ../main/ui/pages/home.cpp
   ../main/ui/pages/mapping.cpp
@@ -104,7 +104,13 @@ add_executable(simulate
   ../main/ui/splash.cpp
   ../main/ui/spring.cpp
   ../main/ui/widgets/column.cpp
+  ../main/ui/widgets/dialog.cpp
+  ../main/ui/widgets/indexed_label.cpp
+  ../main/ui/widgets/page_frame.cpp
+  ../main/ui/widgets/selector.cpp
 )
+
+add_executable(simulate main_sim.cpp ${THETAGP_UI_SOURCES})
 
 # The board's GPIO calls are answered by the stubs under include/, and the
 # firmware's headers are reached the way they are inside the component: from
@@ -116,27 +122,7 @@ target_include_directories(simulate PRIVATE
 
 # The same sources without the window: one hash a frame, for comparing two
 # trees on the picture they draw rather than on how they are written.
-add_executable(compare
-  compare.cpp
-  ../main/ui/assets/logo.c
-  ../main/ui/menu.cpp
-  ../main/ui/model.cpp
-  ../main/ui/pages/about.cpp
-  ../main/ui/pages/home.cpp
-  ../main/ui/pages/mapping.cpp
-  ../main/ui/pages/monitor.cpp
-  ../main/ui/pages/options.cpp
-  ../main/ui/pages/pages.cpp
-  ../main/ui/pages/profiles.cpp
-  ../main/ui/profile/profile.cpp
-  ../main/ui/profile/profile_data.cpp
-  ../main/ui/profile/profile_menu.cpp
-  ../main/ui/profile/profile_names.cpp
-  ../main/ui/profile/profile_popup.cpp
-  ../main/ui/splash.cpp
-  ../main/ui/spring.cpp
-  ../main/ui/widgets/column.cpp
-)
+add_executable(compare compare.cpp ${THETAGP_UI_SOURCES})
 target_include_directories(compare PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
@@ -169,3 +155,20 @@ if(NOT MSVC)
   # MSVC has no separate libm; the C runtime carries it.
   target_link_libraries(simulate PRIVATE m)
 endif()
+
+# Exercises modal navigation, cancellation and scoped drafts on the real UI.
+add_executable(ui_test ui_test.cpp ${THETAGP_UI_SOURCES})
+target_include_directories(ui_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../main
+)
+target_link_libraries(ui_test PRIVATE lvgl)
+if(NOT MSVC)
+  target_link_libraries(ui_test PRIVATE m)
+else()
+  target_compile_options(simulate PRIVATE /EHsc)
+endif()
+
+enable_testing()
+add_test(NAME ui COMMAND ui_test)
+add_test(NAME frame COMMAND frame_test)

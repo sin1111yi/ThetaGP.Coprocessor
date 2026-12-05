@@ -21,41 +21,65 @@
 
 #include "ui/pages/pages.h"
 
+#include <cstdio>
+
+#include "ui/settings.h"
 #include "ui/theme.h"
+#include "ui/widgets/indexed_label.h"
+#include "ui/widgets/selector.h"
 
 namespace ThetaGP::Ui::Pages {
 
-using Theme::colour;
-using Theme::fill;
-using Theme::surface;
+namespace {
+Widgets::Selector s_selector;
+Widgets::IndexedLabel s_source;
+lv_obj_t *s_target;
+lv_obj_t *s_position;
+} // namespace
 
 void drawMapping(lv_obj_t *parent, uint8_t selected) {
-  static const char *keys[16] = {"B1", "B2", "B3", "B4", "L1", "R1",
-                                 "L2", "R2", "S1", "S2", "L3", "R3",
-                                 "A1", "A2", "UP", "DN"};
-  const int cell_w = 30;
-  const int cell_h = 28;
-  const int gap = 3;
-
-  for (int i = 0; i < 16; ++i) {
-    const int col = i % 8;
-    const int row = i / 8;
-    lv_obj_t *key = surface(parent, 6 + col * (cell_w + gap),
-                            28 + row * (cell_h + gap), cell_w, cell_h);
-    lv_obj_set_style_radius(key, 5, 0);
-    const bool on_cursor = i == selected;
-    if (on_cursor) {
-      fill(key, Theme::SURFACE_HI);
-      lv_obj_set_style_border_width(key, 0, 0);
-    }
-
-    lv_obj_t *name = lv_label_create(key);
-    lv_label_set_text(name, keys[i]);
-    lv_obj_set_style_text_font(name, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(
-        name, colour(on_cursor ? Theme::ACCENT : Theme::TEXT), 0);
-    lv_obj_center(name);
+  static_assert(Settings::KEY_COUNT <= Widgets::Selector::CAPACITY);
+  char names[Settings::KEY_COUNT][16];
+  const char *labels[Settings::KEY_COUNT];
+  for (uint8_t i = 0; i < Settings::KEY_COUNT; ++i) {
+    Settings::formatButton(i, names[i], sizeof names[i]);
+    labels[i] = names[i];
   }
+  s_selector.build(parent, 0, 0, 186, 108, labels,
+                    Settings::KEY_COUNT, selected);
+  lv_obj_t *detail = Theme::surface(parent, 200, 0, 204, 108);
+  lv_obj_remove_flag(detail, LV_OBJ_FLAG_SCROLLABLE);
+  s_source.build(detail, 12, 7, 124, 26);
+  s_position = Theme::text(detail, "", &lv_font_montserrat_12,
+                            Theme::MUTED, 141, 12, 50);
+  lv_obj_set_style_text_align(s_position, LV_TEXT_ALIGN_RIGHT, 0);
+  Theme::text(detail, "MAPPED TO", &lv_font_montserrat_12,
+               Theme::MUTED, 12, 40, 176);
+  s_target = Theme::text(detail, "", &lv_font_montserrat_20,
+                          Theme::ACCENT, 12, 61, 176);
+  refreshMapping(selected, false);
+}
+
+void refreshMapping(uint8_t selected, bool animate) {
+  if (!s_source.isBuilt()) {
+    return;
+  }
+  s_selector.select(selected, animate);
+  char source[16];
+  Settings::formatButton(selected, source, sizeof source);
+  s_source.set(source);
+  lv_label_set_text(s_target,
+      Settings::keyName(Settings::mapping(Settings::activeProfile(), selected)));
+  char position[16];
+  std::snprintf(position, sizeof position, "%u/%u",
+                (unsigned)selected + 1, (unsigned)Settings::KEY_COUNT);
+  lv_label_set_text(s_position, position);
+}
+
+void dropMapping() {
+  s_selector.drop();
+  s_source.drop();
+  s_target = s_position = nullptr;
 }
 
 } // namespace ThetaGP::Ui::Pages

@@ -23,12 +23,10 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 
 #include "build_info.h"
-#include "ui/widgets/column.h"
 #include "ui/menu.h"
+#include "ui/settings.h"
 #include "ui/spring.h"
 #include "ui/theme.h"
 
@@ -40,9 +38,8 @@ using Theme::surface;
 using Theme::text;
 
 // The page is three columns: names on the left, a rail in the middle, the
-// chosen page's parameters on the right, and the link's names at the foot of
-// the right column. The names travel along an arc as they move and wrap around
-// at either end; the rail and the link line stay where they are.
+// chosen page's summary on the right. The names travel along an arc as they
+// move and wrap around at either end; the rail stays where it is.
 //
 // Every column is centred on the page's own middle, so the space above the top
 // card and below the bottom card is the same, and so is the rail's.
@@ -62,102 +59,155 @@ using Theme::text;
 #define THUMB       0xFDBA74
 #define RAIL        0x3A2A1F
 
-// The parameters fill the right column; the link line sits under them, its
-// right edge on the same mark as their values.
+// One full-width headline, followed by up to three quieter facts. There is no
+// panel outline or footer: space and typography establish the hierarchy.
 #define PARAM_X     200
 #define PARAM_W     215
-// The right column shows four lines and rolls between them the way the link
-// line rolls: a whole line, damped, with the next block waiting below.
-#define PARAM_ROWS  Cards::ROWS // the lines one card says
-#define PARAM_Y     ((140 - Cards::HEIGHT) / 2)
+#define PARAM_ROWS  3
+#define PARAM_Y     10
+#define PARAM_H     120
 
 static const char *const ICONS[CARD_COUNT] = {
     LV_SYMBOL_EYE_OPEN, LV_SYMBOL_SETTINGS, LV_SYMBOL_KEYBOARD,
     LV_SYMBOL_DIRECTORY, LV_SYMBOL_FILE};
 
-static const char *const PARAM_KEYS[CARD_COUNT][PARAM_ROWS] = {
-    {"LINK", "RATE", "PROFILE", "PEER"},
-    {"INPUT", "REPORT", "SAVE", "MODE"},
-    {"KEYS", "LAYER", "MODE", "DEFAULT"},
-    {"ID", "COUNT", "NAME", "STATE"},
-    {"BOARD", "PANEL", "PACKAGE", "PROTOCOL"},
-};
-
 static float s_scroll;
+// Input follows the destination, not a rounded intermediate animation frame.
+// Keeping this unwrapped while moving also makes rapid wraparound reversible.
+static int s_target;
 static lv_obj_t *s_cards[CARD_COUNT];
 static lv_obj_t *s_titles[CARD_COUNT];
 static lv_obj_t *s_icons[CARD_COUNT];
-static Cards::Column s_column;
+static lv_obj_t *s_summary;
+static lv_obj_t *s_caption;
+static lv_obj_t *s_headline;
+static lv_obj_t *s_keys[PARAM_ROWS];
+static lv_obj_t *s_values[PARAM_ROWS];
+static float s_summaryShift;
 static lv_obj_t *s_thumb;
 
 // ── the parameters column ──
 
-// The right column reads the model, so the menu says what the pages say.
-static void params(uint8_t item, char out[PARAM_ROWS][2][26]) {
+struct Summary {
+  const char *caption = "";
+  char headline[128] = {};
+  const char *keys[PARAM_ROWS] = {};
+  char values[PARAM_ROWS][128] = {};
+};
+
+static void copy(char *out, size_t capacity, const char *value) {
+  std::snprintf(out, capacity, "%s", value && value[0] ? value : "--");
+}
+
+// Telemetry is unknown while disconnected. Local previews deliberately read
+// the same profile-scoped drafts as the editors, never a fictional board state.
+static Summary summary(uint8_t item) {
   const Model &m = model();
-  for (uint8_t row = 0; row < PARAM_ROWS; ++row) {
-    snprintf(out[row][0], 26, "%s", PARAM_KEYS[item][row]);
-    out[row][1][0] = '\0';
-  }
+  const uint8_t profile = Settings::activeProfile();
+  const char *profileName = m.profile_id == 0 ? "Default" : m.profile_name;
+  Summary out;
 
   switch (item) {
   case 0:
-    snprintf(out[0][1], 26, "%s", m.link ? "live" : "waiting");
-    snprintf(out[1][1], 26, "%u Hz", (unsigned)m.report_hz);
-    snprintf(out[2][1], 26, "%s %u/%u", m.profile_name, (unsigned)m.profile_id,
-             (unsigned)m.profile_count);
-    snprintf(out[3][1], 26, "%s", m.peer_id[0] != '\0' ? m.peer_id : "-");
+    out.caption = "MAIN BOARD LINK";
+    copy(out.headline, sizeof out.headline, m.link ? "Connected" : "Waiting");
+    out.keys[0] = "REPORT";
+    out.keys[1] = "BOARD";
+    out.keys[2] = "PROFILE";
+    if (m.link && m.report_hz) {
+      std::snprintf(out.values[0], sizeof out.values[0], "%u Hz",
+                    (unsigned)m.report_hz);
+    } else {
+      copy(out.values[0], sizeof out.values[0], "--");
+    }
+    copy(out.values[1], sizeof out.values[1], m.link ? m.peer_id : "--");
+    copy(out.values[2], sizeof out.values[2], m.link ? profileName : "--");
     break;
   case 1:
-    snprintf(out[0][1], 26, "button");
-    snprintf(out[1][1], 26, "%u Hz", (unsigned)m.report_hz);
-    snprintf(out[2][1], 26, "auto");
-    snprintf(out[3][1], 26, "usb");
+    out.caption = "INPUT / LOCAL PREVIEW";
+    Settings::format(profile, 0, out.headline, sizeof out.headline);
+    out.keys[0] = "SOCD";
+    out.keys[1] = "BRIGHTNESS";
+    out.keys[2] = "REPORT";
+    Settings::format(profile, 2, out.values[0], sizeof out.values[0]);
+    Settings::format(profile, 1, out.values[1], sizeof out.values[1]);
+    Settings::format(profile, 3, out.values[2], sizeof out.values[2]);
     break;
-  case 2:
-    snprintf(out[0][1], 26, "16");
-    snprintf(out[1][1], 26, "1");
-    snprintf(out[2][1], 26, "hold");
-    snprintf(out[3][1], 26, "-");
+  case 2: {
+    out.caption = "MAPPING / LOCAL PREVIEW";
+    copy(out.headline, sizeof out.headline, profileName);
+    out.keys[0] = "INPUTS";
+    out.keys[1] = "REMAPPED";
+    out.keys[2] = "ACCESS";
+    std::snprintf(out.values[0], sizeof out.values[0], "%u",
+                  (unsigned)Settings::KEY_COUNT);
+    if (profile <= Settings::PROFILE_MAX) {
+      unsigned changed = 0;
+      for (uint8_t i = 0; i < Settings::KEY_COUNT; ++i) {
+        changed += Settings::mapping(profile, i) != i;
+      }
+      std::snprintf(out.values[1], sizeof out.values[1], "%u", changed);
+    } else {
+      copy(out.values[1], sizeof out.values[1], "--");
+    }
+    copy(out.values[2], sizeof out.values[2],
+         profile > Settings::PROFILE_MAX ? "Unavailable"
+         : profile ? "Editable" : "Read-only");
     break;
+  }
   case 3:
-    snprintf(out[0][1], 26, "%u", (unsigned)m.profile_id);
-    snprintf(out[1][1], 26, "%u", (unsigned)m.profile_count);
-    snprintf(out[2][1], 26, "%s", m.profile_name);
-    snprintf(out[3][1], 26, "%s", "active");
+    out.caption = "ACTIVE PROFILE";
+    copy(out.headline, sizeof out.headline, profileName);
+    out.keys[0] = "PROFILE ID";
+    out.keys[1] = "USER TOTAL";
+    out.keys[2] = "DEFAULT";
+    std::snprintf(out.values[0], sizeof out.values[0], "%u",
+                  (unsigned)m.profile_id);
+    std::snprintf(out.values[1], sizeof out.values[1], "%u",
+                  (unsigned)m.profile_count);
+    copy(out.values[2], sizeof out.values[2], "Read-only");
     break;
   default:
-    snprintf(out[0][1], 26, "%s", m.board);
-    snprintf(out[1][1], 26, "ESP32-S3");
-    snprintf(out[2][1], 26, "%s", BuildInfo::VERSION);
-    snprintf(out[3][1], 26, "428x156");
+    out.caption = "PANEL FIRMWARE";
+    copy(out.headline, sizeof out.headline, BuildInfo::VERSION);
+    out.keys[0] = "MAIN FW";
+    out.keys[1] = "CHIP";
+    out.keys[2] = "DISPLAY";
+    copy(out.values[0], sizeof out.values[0], m.link ? m.peer_version : "--");
+    copy(out.values[1], sizeof out.values[1], "ESP32-S3");
+    copy(out.values[2], sizeof out.values[2], "428 x 156");
     break;
   }
+  return out;
 }
 
-// One card says four things: the column is filled from the card under the mark.
-static void cards_fill(uint8_t item) {
-  char rows[PARAM_ROWS][2][26] = {};
-  params(item, rows);
-  Cards::Line lines[PARAM_ROWS] = {};
-  for (int i = 0; i < PARAM_ROWS; ++i) {
-    lines[i].label = rows[i][0];
-    lines[i].value = rows[i][1];
+static void summary_fill() {
+  const Summary info = summary((uint8_t)selected());
+  lv_label_set_text(s_caption, info.caption);
+  const lv_font_t *font = &lv_font_montserrat_20;
+  lv_point_t size;
+  lv_text_get_size(&size, info.headline, font, 0, 0, LV_COORD_MAX,
+                   LV_TEXT_FLAG_NONE);
+  if (size.x > PARAM_W) {
+    font = &lv_font_montserrat_14;
   }
-  s_column.fill(lines, PARAM_ROWS, 0);
+  lv_obj_set_style_text_font(s_headline, font, 0);
+  lv_label_set_text(s_headline, info.headline);
+  for (int i = 0; i < PARAM_ROWS; ++i) {
+    lv_label_set_text(s_keys[i], info.keys[i] ? info.keys[i] : "");
+    lv_label_set_text(s_values[i], info.values[i]);
+  }
 }
 
-// Puts the column at rest on the card the mark is on.
-static void params_show(void) {
-  cards_fill(selected());
-  s_column.rest();
+static void summary_shift(void *, float value) {
+  s_summaryShift = value;
+  lv_obj_set_y(s_summary, (int)std::lround(value));
 }
 
-// Slides the column one card, in the direction the mark moved.
-static void params_enter(int step) {
-  const int target = ((selected() + step) % CARD_COUNT + CARD_COUNT) % CARD_COUNT;
-  cards_fill((uint8_t)target);
-  s_column.slide(step);
+static void summary_show() {
+  Spring::stop(&s_summaryShift);
+  summary_fill();
+  summary_shift(nullptr, 0);
 }
 
 // The shortest distance from item i to the mark, so a step over either end
@@ -174,7 +224,7 @@ static float rel(int i) {
 }
 
 int selected(void) {
-  int index = (int)std::floor(s_scroll + 0.5f) % CARD_COUNT;
+  int index = s_target % CARD_COUNT;
   if (index < 0) {
     index += CARD_COUNT;
   }
@@ -224,6 +274,7 @@ void layout(void) {
 // ── the page ──
 
 void build(lv_obj_t *root) {
+  s_target = selected();
   s_scroll = (float)selected();
 
   // The cards read as labels rather than as sentences: upper case, and the
@@ -243,9 +294,31 @@ void build(lv_obj_t *root) {
     s_cards[i] = card;
   }
 
-  // The column of cards the card under the mark says its lines in.
-  s_column.build(root, PARAM_X, PARAM_Y, PARAM_W);
-  params_show();
+  lv_obj_t *viewport = lv_obj_create(root);
+  lv_obj_remove_style_all(viewport);
+  lv_obj_set_pos(viewport, PARAM_X, PARAM_Y);
+  lv_obj_set_size(viewport, PARAM_W, PARAM_H);
+  lv_obj_remove_flag(viewport, LV_OBJ_FLAG_SCROLLABLE);
+  s_summary = lv_obj_create(viewport);
+  lv_obj_remove_style_all(s_summary);
+  lv_obj_set_size(s_summary, PARAM_W, PARAM_H);
+  lv_obj_remove_flag(s_summary, LV_OBJ_FLAG_SCROLLABLE);
+  s_caption = text(s_summary, "", &lv_font_montserrat_12, Theme::MUTED,
+                    0, 0, PARAM_W);
+  s_headline = text(s_summary, "", &lv_font_montserrat_20, Theme::TEXT,
+                     0, 20, PARAM_W);
+  lv_label_set_long_mode(s_headline, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(s_headline, 24);
+  for (int i = 0; i < PARAM_ROWS; ++i) {
+    s_keys[i] = text(s_summary, "", &lv_font_montserrat_12, Theme::MUTED,
+                      0, 64 + i * 20, 84);
+    s_values[i] = text(s_summary, "", &lv_font_montserrat_12, Theme::TEXT,
+                        87, 64 + i * 20, PARAM_W - 87);
+    lv_label_set_long_mode(s_values[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_height(s_values[i], 14);
+    lv_obj_set_style_text_align(s_values[i], LV_TEXT_ALIGN_RIGHT, 0);
+  }
+  summary_show();
 
   lv_obj_t *track = lv_obj_create(root);
   lv_obj_remove_style_all(track);
@@ -266,7 +339,10 @@ void build(lv_obj_t *root) {
 
 void free(void) {
   Spring::stop(&s_scroll);
-  s_column.drop();
+  Spring::stop(&s_summaryShift);
+  s_target = selected();
+  s_scroll = (float)s_target;
+  s_summary = nullptr;
 }
 
 // The spring's position is where the column is: the cards and the thumb are
@@ -279,22 +355,23 @@ static void scrolled(void *key, float value) {
 
 static void arrived(void *key) {
   (void)key;
-  s_scroll = (float)selected();
+  s_target = selected();
+  s_scroll = (float)s_target;
   layout();
 }
 
 void step(int step) {
-  params_enter(step);
-  // From wherever the column is now, so a move made during another carries
-  // on from it, one place on.
-  Spring::run(&s_scroll, Spring::CARDS, s_scroll, s_scroll + (float)step,
+  s_target += step;
+  summary_fill();
+  Spring::run(&s_summaryShift, Spring::COLUMN, step > 0 ? 24.0f : -24.0f,
+               0, summary_shift);
+  Spring::run(&s_scroll, Spring::CARDS, s_scroll, (float)s_target,
               scrolled, arrived);
 }
 
 void refresh(void) {
-  // The strip prints the link too, and a value that moved is repainted where
-  // it stands: only a move of the mark rolls it.
-  params_show();
+  // Repaint the intended destination even during an interrupted card spring.
+  summary_show();
   layout();
 }
 

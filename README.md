@@ -6,9 +6,10 @@
 
 The panel half of ThetaGP: an ESP32-S3 that drives the display mounted across
 the board. A 156x428 NV3007 sits on its side, so LVGL draws the menu on the
-quarter turn of it, 428x156: a column of cards that scrolls under the top edge,
-an arc in the right third that tracks how far down the column the mark sits, and
-the pages behind them, all drawn from a flat palette.
+quarter turn of it, 428x156: menu cards on the left, a vertical position
+indicator in the middle, and the selected card's summary on the right.
+The cards follow a curved path as they scroll; the pages behind them share
+the same flat palette.
 
 This firmware is not the gamepad's own and never touches USB HID. The screen it
 draws is a view of the main board's state: over one UART it greets the board,
@@ -20,11 +21,11 @@ messages of `ThetaGP.PB`.
 | | |
 |---|---|
 | ESP-IDF | `6.1.0`, with `IDF_PATH` set — `source ~/.espressif/tools/activate_idf_v6.1.sh` |
-| CMake | 3.16 or newer, with Ninja |
+| CMake | 3.25 or newer to read the firmware presets (schema version 6); those presets require Ninja |
 | `protoc` + python protobuf | the codec of `Link.proto` is generated at configure time; the system Python is preferred, because the ESP-IDF venv has no protobuf |
 | the schema | `git submodule update --init lib/ThetaGP.PB` |
 | network, first configure only | `lib/CMakeLists.txt` pins and fetches LVGL, nanopb, `esp_lvgl_adapter` and `esp_lcd_touch` into `lib/`; after that the build is offline |
-| SDL2 | the simulator only: a system SDL2 is used when there is one, and fetched into `lib/sdl2` when there is not |
+| SDL2 | the simulator only: an existing source tree in `lib/sdl2` takes priority, then a system SDL2; otherwise it is fetched into `lib/sdl2` |
 
 Nothing is vendored and the component manager is off: there is no
 `idf_component.yml`, `managed_components/` or `dependencies.lock`. A new
@@ -44,9 +45,11 @@ cmake --build --preset esp32s3-release           # what a board should run
 ```
 
 The presets live in `CMakePresets.json`: `esp32s3` (Debug) and
-`esp32s3-release`, each keeping its tree under `build/<preset>/`. Re-run the
-configure after changing `main/CMakeLists.txt`, `lib/CMakeLists.txt`, the
-schema or a `sdkconfig.defaults` value; a plain build does not pick those up.
+`esp32s3-release`, each keeping its tree under `build/<preset>/`. CMake
+normally reconfigures automatically when a `CMakeLists.txt` or an included
+CMake script changes. Re-run the configure explicitly after changing the
+protocol schema or its generator: the codec is generated at configure time,
+and those inputs are not registered as build dependencies.
 
 `idf.py build` works too (tree in `build/`, `sdkconfig` seeded from
 `sdkconfig.defaults`), but the presets are what the repository configures with.
@@ -86,8 +89,9 @@ A board that came up right says, in this order:
 
 The `I (…) esp_lvgl:adapter` lines between them are the adapter's own, through
 ESP-IDF's logger. Everything this firmware says goes through `utils/log`: a
-level, the file and line, and the message, with the last 16 lines kept so a
-port opened late still shows them.
+level, the file and line, and the message. The logger keeps the last 16
+messages in memory for callers of `Log::read()`; the firmware does not
+currently replay them when a serial monitor connects late.
 
 `link: board …` is the main board answering its greeting: the whole path —
 UART, framing, decode, dispatch, the model — is working. The panel driver and
@@ -99,20 +103,56 @@ The simulator compiles the real `main/ui/` sources on this machine and draws
 into an SDL window instead of the panel. It is the fast way to check a UI
 change, and it is what the frame comparison runs on.
 
+It needs Python 3, CMake and a C/C++ compiler with C++20 support. ESP-IDF,
+`protoc` and the protocol schema checkout are only needed for the firmware.
+Ninja is optional for the simulator; Visual Studio is supported on Windows.
+Run these commands from the repository root (`python` may be the Python 3
+command on Windows):
+
 ```sh
 python3 simulate/launch.py                 # configure, build, run
 python3 simulate/launch.py --clean         # throw the build tree away first
-python3 simulate/launch.py -- --dump /tmp/frame.ppm   # headless: one frame
+python3 simulate/launch.py -- --dump simulate/build/frame.ppm  # headless
 ```
+
+The launcher builds only the `simulate` target, in Release mode, then runs
+it. Build `compare`, `frame_test` and `ui_test` separately as shown below.
 
 Keys: `up`/`left` previous, `down`/`right` next, `enter` open, `backspace`
 back. Everything after `--` goes to the binary (`--scale F`, `--dump FILE`).
 
-By hand, if you would rather:
+For a specific page or popup, use `--page` and a comma-separated action
+sequence. Dumps use a simulated clock, so the animations settle without
+waiting for wall-clock time:
 
 ```sh
-cmake -S simulate -B simulate/build
-cmake --build simulate/build
+python3 simulate/launch.py -- --page options --dump simulate/build/options.ppm
+python3 simulate/launch.py -- --page options --actions next,enter --dump simulate/build/brightness.ppm
+```
+
+`--page` accepts `home`, `monitor`, `options`, `mapping`, `profiles` and
+`about`; `--actions` accepts `next`, `prev`, `enter` and `back`.
+
+To configure and build by hand:
+
+```sh
+cmake -S simulate -B simulate/build -DCMAKE_BUILD_TYPE=Release
+cmake --build simulate/build --target simulate --config Release --parallel
+```
+
+Single-configuration generators such as Ninja use `CMAKE_BUILD_TYPE` and
+place the executable directly under `simulate/build/`. On Linux or macOS:
+
+```sh
+./simulate/build/simulate
+```
+
+With a multi-configuration generator such as Visual Studio, `--config Release`
+selects the build configuration and the executable is under `Release/`.
+For example, after the build above, run it from PowerShell with:
+
+```powershell
+.\simulate\build\Release\simulate.exe --scale 2
 ```
 
 The simulator never compiles `nv3007_lcd.cpp`, `lvgl_display.cpp`,
@@ -121,10 +161,30 @@ adapter or the wire.
 
 ## Check what a change did
 
+After configuring the simulator, build the verification programs:
+
 ```sh
-simulate/build/compare        # one frame hash per step of a fixed script
-simulate/build/frame_test     # the link's framing, on this machine
+cmake --build simulate/build --target compare frame_test ui_test --config Release --parallel
+ctest --test-dir simulate/build -C Release --output-on-failure
 ```
+
+With a single-configuration generator on Linux or macOS:
+
+```sh
+./simulate/build/compare        # one frame hash per step of a fixed script
+./simulate/build/frame_test     # the link's framing, on this machine
+```
+
+With Visual Studio on Windows, from PowerShell:
+
+```powershell
+.\simulate\build\Release\compare.exe
+.\simulate\build\Release\frame_test.exe
+```
+
+`ui_test` checks shared dialogs, scrolling, confirmation and cancellation,
+profile isolation, home-summary data and interrupted navigation through the
+real pages. CTest runs it alongside `frame_test`.
 
 `compare` drives the menu through a fixed script on a fake clock — the home
 cards, a move interrupted by a move, the profile level's names, menu, window
@@ -132,6 +192,50 @@ and values, model updates — and prints one hash a frame. Two builds of the sam
 program that print the same lines draw the same picture, which is how a
 refactor is shown not to change the panel. To compare against another commit,
 `git worktree add` it, build the same target there, and `diff` the two outputs.
+
+## UI components
+
+Home keeps the curved menu and position rail, with one full-width headline
+and three subdued facts for each entry. Monitor reads board telemetry and
+shows unknown values while disconnected; Options and Mapping explicitly
+summarize the current profile's local preview. Mapping counts slots changed
+from their initial identity mapping. Profiles separates the active ID, user
+total and read-only Default; About distinguishes panel firmware, main-board
+firmware, chip and display. Long headlines fall back to smaller type and
+ellipsis. Rapid navigation targets the latest selection immediately, even
+before its spring finishes.
+
+Secondary pages share `ui/widgets/page_frame` for their header and content
+area. Pages and dialogs do not show bottom navigation hints.
+`ui/widgets/dialog` presents copied row specifications,
+numeric adjustments or confirmations; it owns the cursor and scrolling.
+Its 304x112 window is centred in its parent (80% of the original 380x140).
+List rows and titles use 12px type, distinct from the larger secondary-page
+text; numeric editors use 14px type. Secondary-page parameter rows are
+borderless, with names and values vertically centred in their rows.
+Callers read the selected stable ID or numeric value and handle acceptance
+and cancellation. The cursor and the checked current value are independent.
+List dialogs use a thin vertical position bar instead of a numeric `x/n`
+counter; the thumb follows the cursor from the first to the last option.
+Empty and single-option lists have no position bar.
+
+Mapping uses the spring-scrolling `ui/widgets/selector`: source slots are
+shown as `BTN0` through `BTN15`, separate from the target names.
+`ui/widgets/indexed_label` keeps the word and number on one baseline without
+an inserted space: a smaller neutral prefix and a larger, accented index.
+The focused input stays centred; navigation stops at either end. Confirm
+opens the shared target dialog. Profile mapping popups use the same source
+labels and target editor.
+Focus uses surface fill and text contrast, not orange outlines. The active
+profile is distinguished by its name colour independently of cursor focus.
+Profile menu field names are uppercase, submenu entries use only a chevron,
+and the profile page has no browse/preview header caption.
+
+`ui/settings` uses these components for both the Options page and profile
+popups. Options and mappings are previews held separately for up to four
+profiles during the current run; they are not persisted or sent to the main
+board. Default is read-only. The monitor continues to show board-reported
+state, and creating profiles or changing lighting is not implemented.
 
 ## Where things are
 

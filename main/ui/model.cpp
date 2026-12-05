@@ -58,6 +58,10 @@ void setReportHz(uint32_t hz) {
 }
 
 void setPeer(const char *id, const char *version) {
+  const bool changed =
+      (id != nullptr && std::strcmp(id, s_model.peer_id) != 0) ||
+      (version != nullptr &&
+       std::strcmp(version, s_model.peer_version) != 0);
   setBoard(id);
   if (id != NULL) {
     std::strncpy(s_model.peer_id, id, sizeof s_model.peer_id - 1);
@@ -67,6 +71,9 @@ void setPeer(const char *id, const char *version) {
     std::strncpy(s_model.peer_version, version,
                  sizeof s_model.peer_version - 1);
     s_model.peer_version[sizeof s_model.peer_version - 1] = '\0';
+  }
+  if (changed) {
+    refresh();
   }
 }
 

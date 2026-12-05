@@ -19,9 +19,6 @@
  * If not, see <https://www.gnu.org/licenses/>.
  */
 
-// The window a profile setting is chosen in: the settings of the profile, or
-// the values one of them offers, floating over the level behind it.
-
 #pragma once
 
 #include <cstdint>
@@ -30,18 +27,14 @@
 
 namespace ThetaGP::Ui::Profile::Popup {
 
-// Builds the window over `parent`. It draws nothing until `show` is called.
-void open(lv_obj_t *parent);
-
-bool isOpen(void);
-
-// Draws the lines for the state the mark is in: the settings of the profile,
-// or the values one setting offers.
-void show(bool values, uint8_t setting, uint8_t valueRow);
-
-// Keeps the window above what the level draws after it.
-void foreground(void);
-
-void close(void);
+// The profile supplies the scope; the shared editors own modal presentation.
+void open(lv_obj_t *parent, uint8_t profile, const char *context,
+          bool mapping = false);
+bool isOpen();
+void move(int step);
+void enter();
+void back();
+void foreground();
+void close();
 
 } // namespace ThetaGP::Ui::Profile::Popup

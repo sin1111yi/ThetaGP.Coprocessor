@@ -21,87 +21,67 @@
 
 #include "ui/profile/profile_data.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "ui/model.h"
+#include "ui/settings.h"
 
 namespace ThetaGP::Ui::Profile::Data {
 
 namespace {
 
-// The lines the right column carries: the profile's own menu.
-const char *const kMenuNames[kMenuRows] = {"NAME", "ACTIVE", "MAPPING CONFIG",
-                                           "OPTIONS", "LED EFFECTS"};
+const char *const kMenuNames[kMenuRows] = {
+    "NAME", "STATE", "MAPPING", "OPTIONS", "LIGHTING"};
 
-// The settings the window lists, and the values each one offers. The values
-// are the build's own for now: writing one back is the link's work.
-const char *const kSettings[kSettingRows] = {"usb.input_mode", "led.bri",
-                                             "map.socd", "usb.wired_report_hz"};
-const char *const kValues[kSettingRows][4] = {
-    {"button", "gamepad", "", ""},
-    {"0", "25", "50", "100"},
-    {"off", "up", "down", ""},
-    {"1000", "2000", "4000", "8000"},
-};
-
-uint8_t s_valuePick[kSettingRows] = {0, 2, 0, 3};
-
-// The profile the mark opened the menu for: the name of the card it sits on.
-void profileName(uint8_t name, char *out, size_t cap) {
-  nameLabel(name, out, cap);
-}
-
-// One line of the profile's menu: the name it carries and its value.
 void menuLine(uint8_t name, int row, char label[40], char value[40]) {
-  snprintf(label, 40, "%s", kMenuNames[row]);
+  std::snprintf(label, 40, "%s", kMenuNames[row]);
   if (isPlus(name)) {
-    // A card that stands for the profile not made yet has nothing to say.
-    snprintf(value, 40, "none");
+    std::snprintf(value, 40, "%s", row == 0 ? "New" : "--");
     return;
   }
   switch (row) {
-  case 0: {
-    char called[26] = {};
-    profileName(name, called, sizeof called);
-    snprintf(value, 40, "%s", called);
+  case 0:
+    nameLabel(name, value, 40);
     break;
-  }
   case 1:
-    snprintf(value, 40, "%s", isActive(name) ? "active" : "stored");
+    std::snprintf(value, 40, "%s", isFactory(name) ? "Read-only"
+                                    : isActive(name) ? "In use" : "Stored");
+    break;
+  case 2:
+  case 3:
+    std::snprintf(value, 40, "%s", LV_SYMBOL_RIGHT);
     break;
   default:
-    snprintf(value, 40, "%s", isFactory(name) ? "default" : ">");
+    std::snprintf(value, 40, "%s", "--");
     break;
   }
 }
 
 } // namespace
 
-uint8_t profileCount(void) {
-  const uint8_t count = (uint8_t)model().profile_count;
-  return count > kNamesMax ? kNamesMax : count;
+uint8_t profileCount() {
+  static_assert(Settings::PROFILE_MAX + 2 == kNamesMax);
+  return (uint8_t)std::min<uint32_t>(model().profile_count,
+                                    Settings::PROFILE_MAX);
 }
 
 bool isFactory(uint8_t index) { return index == 0; }
 
-bool isPlus(uint8_t index) { return index == (uint8_t)(profileCount() + 1); }
+bool isPlus(uint8_t index) { return index == profileCount() + 1; }
 
-uint8_t nameCount(void) { return (uint8_t)(profileCount() + 2); }
+uint8_t nameCount() { return profileCount() + 2; }
 
 void nameLabel(uint8_t index, char *out, size_t cap) {
   const Model &m = model();
   if (isFactory(index)) {
-    snprintf(out, cap, "%s", "Default");
-    return;
-  }
-  if (isPlus(index)) {
-    snprintf(out, cap, "%s", "+");
-    return;
-  }
-  if (index == m.profile_id) {
-    snprintf(out, cap, "%s", m.profile_name);
+    std::snprintf(out, cap, "%s", "Default");
+  } else if (isPlus(index)) {
+    std::snprintf(out, cap, "%s", "New profile");
+  } else if (index == m.profile_id) {
+    std::snprintf(out, cap, "%s", m.profile_name);
   } else {
-    snprintf(out, cap, "PROFILE %u", (unsigned)index);
+    std::snprintf(out, cap, "Profile %u", (unsigned)index);
   }
 }
 
@@ -115,54 +95,8 @@ void menuBlock(uint8_t name, char out[kRows][2][40], int top) {
     if (row >= 0 && row < kMenuRows) {
       menuLine(name, row, out[i][0], out[i][1]);
     } else {
-      out[i][0][0] = '\0';
-      out[i][1][0] = '\0';
+      out[i][0][0] = out[i][1][0] = '\0';
     }
-  }
-}
-
-void listBlock(bool values, uint8_t setting, uint8_t valueRow,
-               char out[kRows][2][40], int top) {
-  for (int i = 0; i < kRows; ++i) {
-    out[i][0][0] = '\0';
-    out[i][1][0] = '\0';
-    const int row = top + i;
-    if (!values) {
-      if (row < kSettingRows) {
-        snprintf(out[i][0], 40, "%s", kSettings[row]);
-        snprintf(out[i][1], 40, "%s",
-                 kValues[row][s_valuePick[row] < 4 ? s_valuePick[row] : 0]);
-      }
-    } else {
-      if (row < 4) {
-        snprintf(out[i][1], 40, "%s", kValues[setting][row]);
-      }
-    }
-  }
-}
-
-const char *settingName(uint8_t setting) {
-  return setting < kSettingRows ? kSettings[setting] : kSettings[0];
-}
-
-uint8_t valueCount(uint8_t setting) {
-  uint8_t count = 0;
-  if (setting >= kSettingRows) {
-    return 0;
-  }
-  while (count < 4 && kValues[setting][count][0] != '\0') {
-    ++count;
-  }
-  return count;
-}
-
-uint8_t valuePick(uint8_t setting) {
-  return setting < kSettingRows ? s_valuePick[setting] : 0;
-}
-
-void setValuePick(uint8_t setting, uint8_t value) {
-  if (setting < kSettingRows) {
-    s_valuePick[setting] = value;
   }
 }
 

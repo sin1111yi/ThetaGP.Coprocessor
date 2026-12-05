@@ -45,7 +45,7 @@ inline constexpr int HEIGHT = PITCH * ROWS;
 class Column {
 public:
   // Builds the window and its cards under `root`, `width` wide.
-  void build(lv_obj_t *root, int x, int y, int width);
+  void build(lv_obj_t *root, int x, int y, int width, int pitch = PITCH);
 
   // Forgets the objects; the root's own clean deletes them.
   void drop(void);
@@ -64,6 +64,7 @@ public:
   void slide(int direction);
 
 private:
+  int _pitch = PITCH;
   lv_obj_t *_window = nullptr;
   lv_obj_t *_list = nullptr;
   lv_obj_t *_card[ROWS] = {};

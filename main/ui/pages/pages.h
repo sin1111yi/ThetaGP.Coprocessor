@@ -57,6 +57,9 @@ void drawItems(lv_obj_t *parent, const Item *items, uint8_t count,
 void drawMonitor(lv_obj_t *parent, uint8_t selected);
 void drawOptions(lv_obj_t *parent, uint8_t selected);
 void drawMapping(lv_obj_t *parent, uint8_t selected);
+// Mapping keeps its selector alive while navigating so it can spring-scroll.
+void refreshMapping(uint8_t selected, bool animate);
+void dropMapping();
 void drawProfiles(lv_obj_t *parent, uint8_t selected);
 void drawAbout(lv_obj_t *parent, uint8_t selected);
 

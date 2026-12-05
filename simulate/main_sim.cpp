@@ -47,11 +47,58 @@ uint8_t *s_draw;
 SDL_Renderer *s_renderer;
 SDL_Texture *s_texture;
 bool s_quit;
+bool s_headless;
+uint32_t s_fakeTime;
 
 uint32_t tickMs() {
+  if (s_headless) {
+    return s_fakeTime;
+  }
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(now)
       .count();
+}
+
+void settle(uint32_t milliseconds) {
+  const uint32_t until = tickMs() + milliseconds;
+  while ((int32_t)(tickMs() - until) < 0) {
+    if (s_headless) {
+      s_fakeTime += 10;
+    } else {
+      SDL_Delay(5);
+    }
+    lv_timer_handler();
+  }
+}
+
+bool actions(const char *script) {
+  if (script == nullptr || script[0] == '\0') {
+    return true;
+  }
+  const char *at = script;
+  while (*at) {
+    const char *end = std::strchr(at, ',');
+    const size_t length = end ? (size_t)(end - at) : std::strlen(at);
+    if (length == 4 && std::strncmp(at, "next", length) == 0) {
+      ThetaGP::Ui::Menu::next();
+    } else if (length == 4 && std::strncmp(at, "prev", length) == 0) {
+      ThetaGP::Ui::Menu::prev();
+    } else if (length == 5 && std::strncmp(at, "enter", length) == 0) {
+      ThetaGP::Ui::Menu::enter();
+    } else if (length == 4 && std::strncmp(at, "back", length) == 0) {
+      ThetaGP::Ui::Menu::back();
+    } else {
+      std::fprintf(stderr, "simulate: unknown action: %.*s\n",
+                    (int)length, at);
+      return false;
+    }
+    settle(520);
+    if (!end) {
+      break;
+    }
+    at = end + 1;
+  }
+  return true;
 }
 
 // LVGL draws RGB565 little endian, which is the format the texture holds.
@@ -140,7 +187,9 @@ bool dumpPpm(const char *path) {
 }
 
 void usage(const char *argv0) {
-  std::printf("usage: %s [--scale F] [--dump FILE.ppm]\n", argv0);
+  std::printf("usage: %s [--scale F] [--dump FILE.ppm]\n"
+              "       [--page home|monitor|options|mapping|profiles|about]\n"
+              "       [--actions next,prev,enter,back]\n", argv0);
   std::printf("  up / left          previous card\n"
               "  down / right       next card\n"
               "  enter              enter the page\n"
@@ -153,6 +202,8 @@ void usage(const char *argv0) {
 int main(int argc, char **argv) {
   float scale = 1.0f;
   const char *dump = nullptr;
+  const char *page = "home";
+  const char *script = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
@@ -162,12 +213,29 @@ int main(int argc, char **argv) {
       }
     } else if (std::strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
       dump = argv[++i];
+    } else if (std::strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
+      page = argv[++i];
+    } else if (std::strcmp(argv[i], "--actions") == 0 && i + 1 < argc) {
+      script = argv[++i];
     } else {
       usage(argv[0]);
       return 2;
     }
   }
 
+  const char *const pages[] = {
+      "monitor", "options", "mapping", "profiles", "about", "home"};
+  int card = 0;
+  for (; card < 6; ++card) {
+    if (std::strcmp(page, pages[card]) == 0) {
+      break;
+    }
+  }
+  if (card == 6) {
+    usage(argv[0]);
+    return 2;
+  }
+  s_headless = dump != nullptr;
   s_draw = (uint8_t *)std::calloc(1, (size_t)SIM_W * SIM_H * 2);
   if (s_draw == nullptr) {
     std::fprintf(stderr, "simulate: no draw buffer\n");
@@ -216,14 +284,25 @@ int main(int argc, char **argv) {
   ThetaGP::Ui::Menu::setReportHz(8000);
   lv_refr_now(NULL);
 
+  if (card != 5 || script != nullptr || dump != nullptr) {
+    settle(3200);
+    if (card != 5) {
+      for (int i = 0; i < card; ++i) {
+        ThetaGP::Ui::Menu::next();
+        settle(520);
+      }
+      ThetaGP::Ui::Menu::enter();
+      settle(520);
+    }
+    if (!actions(script)) {
+      return 2;
+    }
+  }
+
   if (dump != nullptr) {
     // The picture is of the state the panel settles on, so the timers are run
     // past the power-up splash before it is taken.
-    const uint32_t settle = tickMs() + 4000;
-    while ((int32_t)(tickMs() - settle) < 0) {
-      lv_timer_handler();
-      SDL_Delay(5);
-    }
+    settle(520);
     const bool ok = dumpPpm(dump);
     if (s_texture != nullptr) {
       SDL_DestroyTexture(s_texture);

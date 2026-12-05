@@ -19,6 +19,9 @@
 
 cmake_minimum_required(VERSION 3.16)
 
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 # Every library this firmware builds against is pinned and fetched by
 # lib/CMakeLists.txt. The ESP-IDF component manager would be a second place
 # that decides what gets downloaded, so it is switched off; this has to be

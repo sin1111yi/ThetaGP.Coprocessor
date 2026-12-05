@@ -38,15 +38,15 @@ namespace {
 
 // The frame the level has: the names along the arc and the rail beside them.
 constexpr int kCardW = 156;
-constexpr int kCardH = 38;
-constexpr int kPitch = 40;
+constexpr int kCardH = 30;
+constexpr int kPitch = 32;
 constexpr int kCenter = 70;
 constexpr int kCurve = 22;
 constexpr float kVisible = 1.35f;
 constexpr int kRailX = 176;
-constexpr int kRailY = 12;
-constexpr int kRailH = 116;
-constexpr int kThumbH = 20;
+constexpr int kRailY = 26;
+constexpr int kRailH = 96;
+constexpr int kThumbH = 18;
 
 float s_scroll;
 uint8_t s_count;
@@ -108,10 +108,15 @@ void layout(void) {
     lv_obj_set_style_opa(card, (lv_opa_t)(255 - (int)(95 * far)), 0);
 
     const bool on = i == chosen;
+    char name[32];
+    Data::nameLabel((uint8_t)i, name, sizeof name);
+    lv_label_set_text(s_titles[i], name);
     fill(card, on ? Theme::SURFACE_HI : Theme::SURFACE);
     lv_obj_set_style_border_width(card, on ? 0 : 1, 0);
     lv_obj_set_style_text_color(s_titles[i],
-                                colour(on ? Theme::TEXT : Theme::MUTED), 0);
+        colour(Data::isActive((uint8_t)i) ? Theme::ACCENT
+              : on ? Theme::TEXT : Theme::MUTED), 0);
+    lv_obj_set_style_border_color(card, colour(Theme::BORDER), 0);
   }
 
   if (s_thumb != nullptr) {
@@ -135,9 +140,9 @@ void build(lv_obj_t *parent, uint8_t count, int at) {
     lv_obj_set_style_radius(card, 8, 0);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    char name[26] = {};
+    char name[32] = {};
     Data::nameLabel((uint8_t)i, name, sizeof name);
-    s_titles[i] = text(card, name, &lv_font_montserrat_14, Theme::TEXT, 14, 11,
+    s_titles[i] = text(card, name, &lv_font_montserrat_14, Theme::TEXT, 14, 7,
                        kCardW - 28);
     s_cards[i] = card;
   }

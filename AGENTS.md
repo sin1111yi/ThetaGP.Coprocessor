@@ -51,7 +51,10 @@ Simulator (no hardware; use this to verify UI changes):
     `theme.h`, `spring.{h,cpp}`, `pages/` (one file a page plus `pages.h`),
     `profile/` (the profile level: `profile_data`, `profile_names`,
     `profile_menu`, `profile_popup`, `profile`), `widgets/` (`column`),
-    `assets/` (`logo`).
+    `assets/` (`logo`), `settings.{h,cpp}` (profile-scoped previews and
+    shared editors), `widgets/` also contains `page_frame`, `dialog` and
+    `selector` (the centred, spring-scrolling Mapping input list).
+    `indexed_label` separates the typography of a prefix and its numeric ID.
   - `main/drivers/` — `display/` (`lvgl_display`, `nv3007_lcd`,
     `nv3007_init`), `input/` (`button`), `link/` (`link`: the UART, the ready
     line, the task that reads it).
@@ -157,17 +160,20 @@ Simulator (no hardware; use this to verify UI changes):
 
 - `main/CMakeLists.txt` lists every source explicitly. New firmware `.cpp` files
   must be added to `SRCS` or they will not build.
-- `simulate/CMakeLists.txt` names every `../main/ui/` source for both of its
-  targets (`simulate`, `compare`). New UI code must be added there too, with
-  stubs under `simulate/include/` for any ESP-IDF header it reaches.
+- `simulate/CMakeLists.txt` names every `../main/ui/` source in
+  `THETAGP_UI_SOURCES`, shared by `simulate`, `compare` and `ui_test`.
+  New UI code must be added there too, with stubs under `simulate/include/`
+  for any ESP-IDF header it reaches.
 
 ## Conventions
 
 - Every source file begins with the GPLv3 comment header; new files should too.
-- C++17, 2-space indent, ~80 columns, namespaces under `ThetaGP::`
+- C++20, 2-space indent, ~80 columns, namespaces under `ThetaGP::`
   (`Drivers::Display`, `Ui`, `Ui::Theme`).
+- Focus uses surface fill and text contrast, not orange borders. Orange is
+  reserved for small accents such as indices, icons and position marks.
 - No linter, formatter config or CI exists. Verification is three builds and
-  two host programs:
+  three host programs:
   - `cmake --preset esp32s3` + `--build`, and `simulate`'s build;
   - `simulate/build/compare` prints one frame hash a step of a fixed script.
     To compare a refactor, build the same program against another commit
@@ -176,5 +182,10 @@ Simulator (no hardware; use this to verify UI changes):
   - `simulate/build/frame_test` checks the wire: a payload written and read
     back at every length the prefix changes at, the queue's order and its
     overflow, the idle half frame, and each reason a frame is dropped.
+  - `simulate/build/ui_test` checks selector scrolling, hint-free pages,
+    modal navigation, cancellation, scoped previews, home-summary data and
+    interrupted page navigation.
+    Build it and `frame_test`, then run
+    `ctest --test-dir simulate/build -C Release --output-on-failure`.
 - Commit history follows Conventional Commits (`feat:`, `build:`, `refactor:`,
   `docs:`, `chore:`, with optional scopes).

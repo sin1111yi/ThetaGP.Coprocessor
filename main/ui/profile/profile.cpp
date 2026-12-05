@@ -25,6 +25,7 @@
 #include "ui/profile/profile_menu.h"
 #include "ui/profile/profile_names.h"
 #include "ui/profile/profile_popup.h"
+#include "ui/theme.h"
 
 namespace ThetaGP::Ui::Profile {
 
@@ -32,7 +33,7 @@ namespace {
 
 constexpr int kRightRows = Data::kRows;
 
-enum Focus : uint8_t { kNames, kMenu, kSettings, kValue };
+enum Focus : uint8_t { kNames, kMenu, kSettings };
 
 Focus s_focus;
 
@@ -44,10 +45,6 @@ uint8_t s_nameCount;
 // window has travelled into the five.
 int s_row;
 int s_offset;
-
-// The window's own mark.
-int s_setting;
-int s_valueRow;
 
 lv_obj_t *s_root;
 
@@ -69,16 +66,17 @@ int rightMark(void) {
   case kMenu:
     return s_row - rightTop();
   case kSettings:
-  case kValue:
     // The window is open on this line; the list it holds marks itself.
-    return Data::kMenuOptions - rightTop();
+    return s_row - rightTop();
   default:
     return -1;
   }
 }
 
 // Puts the column at rest on the window the offset names.
-void rightShow(void) { Menu::show((uint8_t)s_name, rightTop(), rightMark()); }
+void rightShow(void) {
+  Menu::show((uint8_t)s_name, rightTop(), rightMark());
+}
 
 // Slides the column one card, in the direction the mark moved.
 void rightScroll(int step) {
@@ -87,19 +85,15 @@ void rightScroll(int step) {
 
 // ── the window ──
 
-void popupShow(void) {
-  Popup::show(s_focus == kValue, (uint8_t)s_setting, (uint8_t)s_valueRow);
-}
-
 // Opens the window on the settings of the profile the menu is showing.
 void openPopup(void) {
   if (Popup::isOpen()) {
     return;
   }
-  Popup::open(s_root);
-  s_setting = 0;
+  char name[26];
+  Data::nameLabel((uint8_t)s_name, name, sizeof name);
+  Popup::open(lv_screen_active(), (uint8_t)s_name, name, s_row == 2);
   s_focus = kSettings;
-  popupShow();
   rightShow();
 }
 
@@ -117,12 +111,11 @@ void build(lv_obj_t *root) {
 
   Names::build(root, s_nameCount, s_name);
   Menu::build(root);
+  Theme::text(root, "Profiles", &lv_font_montserrat_14,
+               Theme::TEXT, 8, 0, 160);
 
   // A page rebuilt under an open window opens it again: the mark keeps the
   // state it was left in.
-  if (s_focus == kValue) {
-    s_focus = kSettings;
-  }
   if (s_focus == kSettings) {
     openPopup();
   } else {
@@ -139,6 +132,14 @@ void free(void) {
 }
 
 void layout(void) {
+  if (s_nameCount != Data::nameCount()) {
+    Popup::close();
+    s_focus = kNames;
+    lv_obj_t *root = s_root;
+    free();
+    lv_obj_clean(root);
+    build(root);
+  }
   Names::layout();
   rightShow();
   Popup::foreground();
@@ -182,28 +183,7 @@ void move(int step) {
     break;
   }
   case kSettings: {
-    int row = s_setting + step;
-    if (row < 0) {
-      row = Data::kSettingRows - 1;
-    }
-    if (row >= Data::kSettingRows) {
-      row = 0;
-    }
-    s_setting = row;
-    popupShow();
-    break;
-  }
-  case kValue: {
-    const int count = (int)Data::valueCount((uint8_t)s_setting);
-    int row = s_valueRow + step;
-    if (row < 0) {
-      row = 0;
-    }
-    if (row >= count) {
-      row = count - 1;
-    }
-    s_valueRow = row;
-    popupShow();
+    Popup::move(step);
     break;
   }
   }
@@ -216,10 +196,6 @@ void enter(void) {
       // A profile is made from this card, which is the link's work.
       return;
     }
-    if (Data::isFactory((uint8_t)s_name)) {
-      // The factory profile is read-only: it opens nothing.
-      return;
-    }
     // The focus leaves the names for the profile's own menu.
     s_focus = kMenu;
     s_row = 0;
@@ -227,32 +203,23 @@ void enter(void) {
     rightShow();
     break;
   case kMenu:
-    // OPTIONS opens the window; the other lines have nothing behind them yet.
-    if (s_row == Data::kMenuOptions) {
+    if (s_row == Data::kMenuOptions || s_row == 2) {
       openPopup();
     }
     break;
   case kSettings:
-    s_valueRow = Data::valuePick((uint8_t)s_setting);
-    s_focus = kValue;
-    popupShow();
-    break;
-  case kValue:
-    Data::setValuePick((uint8_t)s_setting, (uint8_t)s_valueRow);
-    s_focus = kSettings;
-    popupShow();
+    Popup::enter();
     break;
   }
 }
 
 bool leave(void) {
   switch (s_focus) {
-  case kValue:
-    s_focus = kSettings;
-    popupShow();
-    return true;
   case kSettings:
-    Popup::close();
+    Popup::back();
+    if (Popup::isOpen()) {
+      return true;
+    }
     s_focus = kMenu;
     s_offset = 0;
     if (s_row >= kRightRows) {
