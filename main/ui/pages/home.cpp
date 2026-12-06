@@ -125,26 +125,34 @@ static Summary summary(uint8_t item) {
     break;
   case 1:
     out.caption = "INPUT / LOCAL PREVIEW";
-    Settings::format(profile, 0, out.headline, sizeof out.headline);
+    Settings::format(profile, Settings::InputMode,
+                     out.headline, sizeof out.headline);
     out.keys[0] = "SOCD";
-    out.keys[1] = "BRIGHTNESS";
+    out.keys[1] = "FOUR-WAY";
     out.keys[2] = "REPORT";
-    Settings::format(profile, 2, out.values[0], sizeof out.values[0]);
-    Settings::format(profile, 1, out.values[1], sizeof out.values[1]);
-    Settings::format(profile, 3, out.values[2], sizeof out.values[2]);
+    Settings::format(profile, Settings::Socd,
+                     out.values[0], sizeof out.values[0]);
+    Settings::format(profile, Settings::FourWay,
+                     out.values[1], sizeof out.values[1]);
+    Settings::format(profile, Settings::ReportRate,
+                     out.values[2], sizeof out.values[2]);
     break;
   case 2: {
     out.caption = "MAPPING / LOCAL PREVIEW";
     copy(out.headline, sizeof out.headline, profileName);
     out.keys[0] = "INPUTS";
-    out.keys[1] = "REMAPPED";
+    out.keys[1] = "ASSIGNED";
     out.keys[2] = "ACCESS";
-    std::snprintf(out.values[0], sizeof out.values[0], "%u",
-                  (unsigned)Settings::KEY_COUNT);
-    if (profile <= Settings::PROFILE_MAX) {
+    if (Settings::inputCount()) {
+      std::snprintf(out.values[0], sizeof out.values[0], "%u",
+                    (unsigned)Settings::inputCount());
+    } else {
+      copy(out.values[0], sizeof out.values[0], "--");
+    }
+    if (profile <= Settings::PROFILE_MAX && Settings::inputCount()) {
       unsigned changed = 0;
-      for (uint8_t i = 0; i < Settings::KEY_COUNT; ++i) {
-        changed += Settings::mapping(profile, i) != i;
+      for (uint8_t i = 0; i < Settings::inputCount(); ++i) {
+        changed += Settings::mapping(profile, i) != Settings::UNMAPPED;
       }
       std::snprintf(out.values[1], sizeof out.values[1], "%u", changed);
     } else {
@@ -159,7 +167,7 @@ static Summary summary(uint8_t item) {
     out.caption = "ACTIVE PROFILE";
     copy(out.headline, sizeof out.headline, profileName);
     out.keys[0] = "PROFILE ID";
-    out.keys[1] = "USER TOTAL";
+    out.keys[1] = "STORED";
     out.keys[2] = "DEFAULT";
     std::snprintf(out.values[0], sizeof out.values[0], "%u",
                   (unsigned)m.profile_id);

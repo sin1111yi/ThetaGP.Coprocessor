@@ -35,6 +35,8 @@
 #include "conf/board.h"
 #include "lvgl.h"
 #include "ui/menu.h"
+#include "ui/settings.h"
+#include "profile_simulator.h"
 
 // The panel is 156x428 native and mounted on its side, so the surface the menu
 // draws on is the quarter turn: 428 wide by 156 tall.
@@ -68,6 +70,7 @@ void settle(uint32_t milliseconds) {
       SDL_Delay(5);
     }
     lv_timer_handler();
+    ThetaGP::Simulate::Profiles::tick();
   }
 }
 
@@ -280,8 +283,23 @@ int main(int argc, char **argv) {
 
   ThetaGP::Ui::Menu::init();
   ThetaGP::Ui::Menu::setLink(false);
-  ThetaGP::Ui::Menu::setProfile(1, 2, "Main");
+  ThetaGP::Ui::Menu::setProfile(1, 3, "Main");
   ThetaGP::Ui::Menu::setReportHz(8000);
+  ThetaGP::Ui::Menu::setInputCount(4);
+  const ThetaGP::Ui::Model::ProfileEntry profiles[] = {
+      {0, "Default"}, {1, "Main"}, {7, "Arcade"}};
+  ThetaGP::Ui::Menu::setProfileList(profiles, 3);
+  uint8_t targets[ThetaGP::Ui::Settings::KEY_COUNT];
+  for (auto &target : targets) {
+    target = ThetaGP::Ui::Settings::UNMAPPED;
+  }
+  for (int i = 0; i < 4; ++i) {
+    targets[i] = (uint8_t)(4 + i);
+  }
+  for (const auto &profile : profiles) {
+    ThetaGP::Ui::Settings::setMapping(profile.id, targets, sizeof targets);
+  }
+  ThetaGP::Simulate::Profiles::init();
   lv_refr_now(NULL);
 
   if (card != 5 || script != nullptr || dump != nullptr) {
@@ -318,6 +336,7 @@ int main(int argc, char **argv) {
       break;
     }
     uint32_t idle = lv_timer_handler();
+    ThetaGP::Simulate::Profiles::tick();
     if (idle < 2) {
       idle = 2;
     }

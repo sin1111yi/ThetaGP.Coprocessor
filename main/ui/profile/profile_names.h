@@ -36,9 +36,8 @@ void build(lv_obj_t *parent, uint8_t count, int at);
 // Lays the cards out where the wheel is, and the thumb with them.
 void layout(void);
 
-// Slides one card, in the direction the mark moved; `arrived` is told which
-// card it settled on.
-void slide(int step, void (*arrived)(uint8_t index));
+// Slides to the latest input target, even when a previous move is unfinished.
+void slide(uint8_t target);
 
 // Drops a move in flight where it stands.
 void stop(void);

@@ -38,7 +38,7 @@ struct DialogRow {
   bool indexed = false;
 };
 
-enum class DialogKind : uint8_t { List, Number, Confirm };
+enum class DialogKind : uint8_t { List, Number, Confirm, Message };
 
 struct DialogSpec {
   const char *title;
@@ -59,7 +59,7 @@ struct DialogSpec {
 // what accepting or cancelling means; this class never writes the model.
 class Dialog {
 public:
-  static constexpr uint8_t CAPACITY = 16;
+  static constexpr uint8_t CAPACITY = 33;
 
   void open(lv_obj_t *parent);
   void show(const DialogSpec &spec);

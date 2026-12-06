@@ -28,6 +28,7 @@
 #include "ui/pages/home.h"
 #include "ui/pages/pages.h"
 #include "ui/profile/profile.h"
+#include "ui/profile/profile_actions.h"
 #include "ui/splash.h"
 #include "ui/settings.h"
 #include "ui/theme.h"
@@ -57,15 +58,15 @@ static Settings::MappingEditor s_mapping;
 // ── pages ──
 
 static const Page PAGE_MONITOR = {"Monitor", Pages::drawMonitor, NULL, 0};
-static const Page PAGE_OPTIONS = {"Options", Pages::drawOptions, NULL, 4};
+static const Page PAGE_OPTIONS = {
+    "Options", Pages::drawOptions, NULL, Settings::OPTIONS_COUNT};
 static const Page PAGE_MAPPING = {
     "Mapping", Pages::drawMapping, NULL, Settings::KEY_COUNT};
-static const Page PAGE_PROFILES = {"Profiles", Pages::drawProfiles, NULL, 3};
 static const Page PAGE_ABOUT = {"About", Pages::drawAbout, NULL, 0};
 
 static const Item MAIN_ITEMS[] = {
     {"Monitor", &PAGE_MONITOR}, {"Options", &PAGE_OPTIONS},
-    {"Mapping", &PAGE_MAPPING}, {"Profiles", &PAGE_PROFILES},
+    {"Mapping", &PAGE_MAPPING}, {"Profiles", nullptr},
     {"About", &PAGE_ABOUT},
 };
 
@@ -95,12 +96,17 @@ static void render(void) {
     return;
   }
 
+  if (s_page == &PAGE_MAPPING) {
+    const uint8_t count = Settings::inputCount();
+    s_selected = count ? std::min<uint8_t>(s_selected, count - 1) : 0;
+  }
+
   char context[64] = {};
   const bool editable = s_page == &PAGE_OPTIONS || s_page == &PAGE_MAPPING;
   if (editable) {
     const uint8_t profile = Settings::activeProfile();
     const char *state = profile > Settings::PROFILE_MAX ? "Unavailable"
-        : profile ? "Preview" : "Read-only";
+        : profile ? "Local draft" : "Read-only";
     std::snprintf(context, sizeof context, "%s / %s",
                    model().profile_name, state);
   } else if (s_page == &PAGE_MONITOR) {
@@ -137,11 +143,7 @@ static void show(const Page *page) {
   s_page = page;
   // The main page keeps the place its column was left in; every page behind it
   // starts at its own.
-  if (page == &PAGE_PROFILES) {
-    s_selected =
-        model().profile_id > 0 ? (uint8_t)(model().profile_id - 1) : 0;
-    s_selected %= PAGE_PROFILES.count;
-  } else if (page != &PAGE_MAIN) {
+  if (page != &PAGE_MAIN) {
     s_selected = 0;
   }
   render();
@@ -168,8 +170,11 @@ static void move(int step) {
     return;
   }
   if (s_page == &PAGE_MAPPING) {
+    if (!Settings::inputCount()) {
+      return;
+    }
     s_selected = (uint8_t)std::clamp<int>(s_selected + step, 0,
-                                         Settings::KEY_COUNT - 1);
+                                         Settings::inputCount() - 1);
     Pages::refreshMapping(s_selected, true);
     return;
   }
@@ -212,7 +217,7 @@ void enter() {
   }
 
   if (s_page == &PAGE_OPTIONS) {
-    if (Settings::activeProfile() > Settings::PROFILE_MAX) {
+    if (!Settings::editable(Settings::activeProfile(), s_selected)) {
       return;
     }
     s_options.open(lv_screen_active(), Settings::activeProfile(),
@@ -220,18 +225,13 @@ void enter() {
     return;
   }
   if (s_page == &PAGE_MAPPING) {
-    if (Settings::activeProfile() > Settings::PROFILE_MAX) {
+    if (!Settings::inputCount() ||
+        Settings::activeProfile() > Settings::PROFILE_MAX) {
       return;
     }
     s_mapping.open(lv_screen_active(), Settings::activeProfile(), s_selected);
     return;
   }
-  if (s_page == &PAGE_PROFILES) {
-    setProfile((uint8_t)(s_selected + 1), 3, Pages::profileName(s_selected));
-    render();
-    return;
-  }
-
   if (s_page->items != NULL && s_page->count != 0) {
     const Item *item = &s_page->items[s_selected];
     if (item->page != NULL && s_depth < 6) {
@@ -287,9 +287,6 @@ Screen screen() {
   if (s_page == &PAGE_MAPPING) {
     return {PageId::Mapping, s_selected};
   }
-  if (s_page == &PAGE_PROFILES) {
-    return {PageId::Profiles, s_selected};
-  }
   return {PageId::About, s_selected};
 }
 
@@ -307,6 +304,7 @@ void init() {
 
   show(&PAGE_MAIN);
   Splash::show(s_root);
+  lv_timer_create([](lv_timer_t *) { Profile::Actions::tick(); }, 50, nullptr);
 }
 
 bool introDone() { return Splash::done(); }

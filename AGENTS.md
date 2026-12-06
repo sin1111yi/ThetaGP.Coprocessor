@@ -50,10 +50,12 @@ Simulator (no hardware; use this to verify UI changes):
     read), `menu.{h,cpp}` (page stack and navigation), `splash.{h,cpp}`,
     `theme.h`, `spring.{h,cpp}`, `pages/` (one file a page plus `pages.h`),
     `profile/` (the profile level: `profile_data`, `profile_names`,
-    `profile_menu`, `profile_popup`, `profile`), `widgets/` (`column`),
+    `profile_menu`, `profile_popup`, `profile_actions`, `profile`),
+    `widgets/` (`column`),
     `assets/` (`logo`), `settings.{h,cpp}` (profile-scoped previews and
     shared editors), `widgets/` also contains `page_frame`, `dialog` and
-    `selector` (the centred, spring-scrolling Mapping input list).
+    `selector` (the centred, spring-scrolling Mapping input list, with five
+    recycled rows for up to 32 physical inputs).
     `indexed_label` separates the typography of a prefix and its numeric ID.
   - `main/drivers/` — `display/` (`lvgl_display`, `nv3007_lcd`,
     `nv3007_init`), `input/` (`button`), `link/` (`link`: the UART, the ready
@@ -104,11 +106,26 @@ Simulator (no hardware; use this to verify UI changes):
   ISR**, and keep a line short (the ring keeps 95 characters of it). `wire/`
   writes nothing: `Frame::selfCheck()` answers, and the caller logs what it
   found.
-- `main/ui/model.h` `Model` is the seam for the `ThetaGP.PB` protocol, which is
-  **not wired in yet**. Protocol code should call the `Menu::set*` / navigation
+- `main/ui/model.h` `Model` is the seam for the `ThetaGP.PB` protocol. Link
+  identity, state and navigation are wired in; configuration requests and
+  replies are not. CDC is Toolkit's configuration transport; UART exchanges
+  Coprocessor messages only, not Toolkit/CDC request envelopes. Protocol code
+  should call
+  the `Menu::set*` / navigation
   functions rather than touch widgets; a setter that really changes a value
   brings the screen up to date through `Menu::refresh()`, the one place that
   decides whether the page is repainted in place or rebuilt.
+- Settings are local drafts, not acknowledged board configuration. Keep the
+  protocol keys, enum values and raw ranges in `ui/settings` intact. Input
+  count is distinct from the 32-slot mapping table; preserve unmapped slots
+  (255) and padding. Profile lists use explicit IDs (0-15, factory 0), never
+  IDs inferred from a count. Do not modify ThetaGP to implement panel work.
+- `ui/profile/profile_actions` is a single-in-flight UI intent/reply seam, not
+  a wire codec. Only a matching reply and a validated full profile snapshot
+  may change the list or active marker. Timeout/disconnection/invalid reply
+  require a fresh list before retry. The simulator's delayed backend is in
+  `simulate/profile_simulator` and is never linked into firmware; production
+  defaults to unavailable until a Coprocessor protocol adapter is connected.
 - `main/ui/spring.h` is the one place a damped ("springy") animation comes
   from. A page calls `Spring::run(key, tuning, from, to, apply, done)`; the
   position at each frame is `1 - e^(-decay t)(cos(omega t) + decay/omega
@@ -182,9 +199,11 @@ Simulator (no hardware; use this to verify UI changes):
   - `simulate/build/frame_test` checks the wire: a payload written and read
     back at every length the prefix changes at, the queue's order and its
     overflow, the idle half frame, and each reason a frame is dropped.
-  - `simulate/build/ui_test` checks selector scrolling, hint-free pages,
-    modal navigation, cancellation, scoped previews, home-summary data and
-    interrupted page navigation.
+  - `simulate/build/ui_test` checks virtualized selector scrolling, hint-free
+    pages, modal navigation, cancellation, protocol-valued settings, sparse
+    profile IDs, full mapping tables, scoped previews, home-summary data and
+    interrupted page navigation, plus profile creation/activation, failure,
+    timeout, disconnection, stale replies and full-store handling.
     Build it and `frame_test`, then run
     `ctest --test-dir simulate/build -C Release --output-on-failure`.
 - Commit history follows Conventional Commits (`feat:`, `build:`, `refactor:`,

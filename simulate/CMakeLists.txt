@@ -95,8 +95,8 @@ set(THETAGP_UI_SOURCES
   ../main/ui/pages/monitor.cpp
   ../main/ui/pages/options.cpp
   ../main/ui/pages/pages.cpp
-  ../main/ui/pages/profiles.cpp
   ../main/ui/profile/profile.cpp
+  ../main/ui/profile/profile_actions.cpp
   ../main/ui/profile/profile_data.cpp
   ../main/ui/profile/profile_menu.cpp
   ../main/ui/profile/profile_names.cpp
@@ -110,7 +110,7 @@ set(THETAGP_UI_SOURCES
   ../main/ui/widgets/selector.cpp
 )
 
-add_executable(simulate main_sim.cpp ${THETAGP_UI_SOURCES})
+add_executable(simulate main_sim.cpp profile_simulator.cpp ${THETAGP_UI_SOURCES})
 
 # The board's GPIO calls are answered by the stubs under include/, and the
 # firmware's headers are reached the way they are inside the component: from
@@ -122,7 +122,7 @@ target_include_directories(simulate PRIVATE
 
 # The same sources without the window: one hash a frame, for comparing two
 # trees on the picture they draw rather than on how they are written.
-add_executable(compare compare.cpp ${THETAGP_UI_SOURCES})
+add_executable(compare compare.cpp profile_simulator.cpp ${THETAGP_UI_SOURCES})
 target_include_directories(compare PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
@@ -157,7 +157,7 @@ if(NOT MSVC)
 endif()
 
 # Exercises modal navigation, cancellation and scoped drafts on the real UI.
-add_executable(ui_test ui_test.cpp ${THETAGP_UI_SOURCES})
+add_executable(ui_test ui_test.cpp profile_simulator.cpp ${THETAGP_UI_SOURCES})
 target_include_directories(ui_test PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
@@ -172,3 +172,5 @@ endif()
 enable_testing()
 add_test(NAME ui COMMAND ui_test)
 add_test(NAME frame COMMAND frame_test)
+add_test(NAME compare COMMAND compare)
+set_tests_properties(compare PROPERTIES TIMEOUT 30)

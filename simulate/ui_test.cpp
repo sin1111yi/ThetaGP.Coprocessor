@@ -22,11 +22,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 #include "lvgl.h"
 #include "ui/menu.h"
 #include "ui/model.h"
 #include "ui/profile/profile_data.h"
+#include "ui/profile/profile_actions.h"
+#include "ui/profile/profile_popup.h"
+#include "profile_simulator.h"
 #include "ui/settings.h"
 #include "ui/theme.h"
 #include "ui/widgets/column.h"
@@ -293,6 +297,32 @@ void selectorChecks(lv_obj_t *root) {
   settle();
   check(lv_anim_count_running() == 0,
         "dropping a scrolling selector stops its animation");
+  char names[32][16];
+  const char *labels[32];
+  for (int i = 0; i < 32; ++i) {
+    std::snprintf(names[i], sizeof names[i], "BTN%d", i);
+    labels[i] = names[i];
+  }
+  selector.build(root, 0, 0, 186, 108, labels, 32, 16);
+  viewport = lv_obj_get_child(root, -1);
+  list = lv_obj_get_child(viewport, -1);
+  lv_obj_update_layout(root);
+  check(lv_obj_get_child_count(list) == 5 && contains(viewport, "BTN16") &&
+        !contains(viewport, "BTN0"),
+        "32-input selector recycles five rows around the selected input");
+  selector.select(31, true);
+  s_now += 30;
+  lv_timer_handler();
+  selector.select(12, true);
+  settle();
+  check(contains(viewport, "BTN12") && lv_obj_get_y(list) == 37 - 12 * 34,
+        "interrupted virtual scrolling centres the latest input");
+  selector.select(31, false);
+  lv_obj_update_layout(root);
+  check(contains(viewport, "BTN31") && !contains(viewport, "BTN12"),
+        "recycled selector labels update at the last input");
+  selector.drop();
+  lv_obj_clean(root);
   selector.build(root, 0, 0, 186, 108, nullptr, 0, 0);
   selector.select(0, true);
   selector.drop();
@@ -337,7 +367,7 @@ void modalChecks(lv_obj_t *root) {
     many[i] = {i, Settings::keyName((uint8_t)i)};
   }
   dialog.show({"Long list", "", many, 16, 15});
-  check(contains(root, "DN"), "long list scrolls to final item");
+  check(contains(root, "R3"), "long list scrolls to final item");
   check(dialogThumbAt(root, 64), "long list thumb reaches bottom");
   dialog.move(-8);
   check(dialogThumbAt(root, 29), "thumb follows an intermediate selection");
@@ -372,232 +402,33 @@ void modalChecks(lv_obj_t *root) {
   lv_obj_update_layout(root);
   check(!dialogPositionTrack(root), "confirmation has no list position bar");
   check(dialog.selected() == 0, "confirmation defaults to cancel");
+  check(contains(root, "CANCEL") && contains(root, "CONFIRM"),
+        "confirmation displays both choices together");
+  lv_obj_t *cancel = findLabel(root, "CANCEL");
+  lv_obj_t *confirm = findLabel(root, "CONFIRM");
+  check(cancel && confirm &&
+        lv_obj_get_y(lv_obj_get_parent(cancel)) ==
+            lv_obj_get_y(lv_obj_get_parent(confirm)) &&
+        lv_obj_get_x(lv_obj_get_parent(cancel)) <
+            lv_obj_get_x(lv_obj_get_parent(confirm)),
+        "confirmation choices are side by side with Cancel on the left");
   dialog.move(1);
   check(dialog.selected() == 1, "confirmation can select accept");
+  check(contains(root, "CANCEL") && contains(root, "CONFIRM"),
+        "both confirmation choices stay visible after moving focus");
+  confirm = findLabel(root, "CONFIRM");
+  check(confirm && lv_color_eq(
+            lv_obj_get_style_bg_color(lv_obj_get_parent(confirm), LV_PART_MAIN),
+            Theme::colour(Theme::SURFACE_HI)),
+        "selected confirmation uses surface fill without an outline");
+  dialog.move(-1);
+  check(dialog.selected() == 0 && contains(root, "CONFIRM"),
+        "reverse navigation returns to Cancel without hiding Confirm");
+  check(labelsUseFont(overlay, &lv_font_montserrat_12) &&
+        !hasOrangeBorder(root) && !hasNavigationHint(root),
+        "confirmation retains compact type, accent-only focus and no footer hint");
   dialog.close();
   check(!dialog.isOpen(), "modal closes cleanly");
-}
-
-void editorChecks(lv_obj_t *root) {
-  Settings::Editor editor;
-  const int original = Settings::value(1, 0);
-  editor.open(root, 1, "Main", 0);
-  editor.move(1);
-  check(Settings::value(1, 0) == original,
-        "moving a choice does not modify its draft");
-  editor.back();
-  check(!editor.isOpen() && Settings::value(1, 0) == original,
-        "cancel discards choice");
-  editor.open(root, 1, "Main", 0);
-  editor.move(1);
-  editor.accept();
-  check(!editor.isOpen() && Settings::value(1, 0) == 1,
-        "confirm commits the selected draft");
-  check(Settings::value(2, 0) == 0, "profile drafts are independent");
-  check(!model().link && model().report_hz == 8000,
-        "preview changes do not change reported board state");
-
-  editor.open(root, 1, "Main", 1);
-  editor.move(2);
-  editor.back();
-  check(Settings::value(1, 1) == 50, "numeric cancel discards changes");
-  editor.open(root, 1, "Main", 1);
-  editor.move(2);
-  editor.accept();
-  check(Settings::value(1, 1) == 60, "numeric confirmation commits draft");
-
-  editor.open(root, 0, "Default", 1);
-  editor.move(1);
-  check(contains(root, "50%"), "read-only number cannot be adjusted");
-  editor.accept();
-  check(Settings::value(0, 1) == 50, "default profile remains read-only");
-  editor.close();
-  editor.open(root, 1, "Main");
-  editor.move(2);
-  editor.accept();
-  editor.move(1);
-  editor.back();
-  check(editor.isOpen() && Settings::value(1, 2) == 0,
-        "nested cancel restores settings list without committing");
-  editor.accept();
-  check(contains(root, "Up priority"),
-        "return to list preserves selected setting");
-  editor.back();
-  editor.back();
-  check(!editor.isOpen(), "back closes the parent settings list");
-
-  Settings::MappingEditor mapping;
-  mapping.open(root, 1, 0);
-  check(contains(root, "BTN0 / Target"),
-        "target editor identifies its source by input index");
-  mapping.move(15);
-  mapping.back();
-  check(Settings::mapping(1, 0) == 0, "mapping cancel discards selection");
-  mapping.open(root, 1, 0);
-  mapping.move(15);
-  mapping.accept();
-  check(Settings::mapping(1, 0) == 15, "mapping confirms a scrolled target");
-  check(Settings::mapping(2, 0) == 0, "mapping drafts are profile scoped");
-  mapping.open(root, 1);
-  check(contains(root, "BTN0"), "profile mapping uses input indices");
-  check(labelsUseFont(lv_obj_get_child(root, -1), &lv_font_montserrat_12),
-        "indexed mapping rows also use compact dialog typography");
-  mapping.move(15);
-  check(contains(root, "BTN15"), "profile input list scrolls to last slot");
-  mapping.accept();
-  check(contains(root, "BTN15 / Target"), "last input opens its target");
-  mapping.move(-15);
-  mapping.back();
-  check(Settings::mapping(1, 15) == 15,
-        "nested mapping cancel preserves target");
-  mapping.back();
-
-  mapping.open(root, 0, 0);
-  mapping.move(1);
-  mapping.accept();
-  check(Settings::mapping(0, 0) == 0 && contains(root, "Read-only"),
-        "default mapping remains read-only without hint footer");
-  mapping.close();
-
-  const int fourth = Settings::value(4, 1);
-  editor.open(root, UINT8_MAX, "Unavailable", 1);
-  editor.move(1);
-  editor.accept();
-  editor.close();
-  check(Settings::value(4, 1) == fourth,
-        "unsupported scope does not alias another profile");
-}
-
-void navigationChecks(lv_obj_t *root) {
-  Menu::init();
-  for (int i = 0; i < 6; ++i) {
-    settle();
-  }
-  check(!hasNavigationHint(root), "Home has no navigation footer");
-  Menu::next();
-  settle();
-  Menu::enter();
-  check(Menu::screen().page == Menu::PageId::Options, "open Options");
-  check(!hasNavigationHint(root), "Options has no navigation footer");
-  Menu::enter();
-  Menu::prev();
-  Menu::setLink(true);
-  settle();
-  check(contains(root, "Input mode") && contains(root, "Gamepad"),
-        "model refresh keeps modal open");
-  Menu::enter();
-  check(Settings::value(1, 0) == 0,
-        "model refresh preserves pending selection");
-  Menu::back();
-  check(Menu::screen().page == Menu::PageId::Menu, "leave Options");
-  Menu::next();
-  settle();
-  Menu::enter();
-  check(Menu::screen().page == Menu::PageId::Mapping, "open Mapping");
-  check(contains(root, "BTN0") && contains(root, "1/16"),
-        "mapping starts at zero-based input index");
-  check(!hasNavigationHint(root), "Mapping has no navigation footer");
-  Menu::prev();
-  check(Menu::screen().item == 0, "mapping stops at first input");
-  for (int i = 0; i < 20; ++i) {
-    Menu::next();
-  }
-  settle();
-  check(Menu::screen().item == 15 && contains(root, "16/16"),
-        "mapping scrolls to and stops at last input");
-  Menu::enter();
-  check(contains(root, "BTN15 / Target"),
-        "mapping edits the focused source after scrolling");
-  Menu::next();
-  Menu::back();
-  check(Menu::screen().page == Menu::PageId::Mapping &&
-        Menu::screen().item == 15,
-        "mapping cancel restores parent page");
-  Menu::enter();
-  Menu::prev();
-  Menu::setReportHz(2000);
-  Menu::enter();
-  check(Settings::mapping(1, 15) == 14 && Menu::screen().item == 15,
-        "refresh and confirmation update only the selected source slot");
-  check(Settings::mapping(1, 0) == 15 && contains(root, "UP"),
-        "target details refresh without modifying another source");
-  Menu::prev();
-  Menu::next();
-  Menu::back();
-  settle();
-  Menu::next();
-  settle();
-  Menu::enter();
-  check(Menu::screen().page == Menu::PageId::Profiles, "open Profiles");
-  check(contains(root, "NAME") && contains(root, "STATE") &&
-        contains(root, "MAPPING") && contains(root, "OPTIONS"),
-        "profile menu field names are uppercase");
-  check(contains(root, LV_SYMBOL_RIGHT) && !contains(root, "View >") &&
-        !contains(root, "Preview >"),
-        "profile submenu entries show only a chevron");
-  check(!contains(root, "Browse / Preview"),
-        "profile header has no browse or preview caption");
-  check(!hasNavigationHint(root), "Profiles has no navigation footer");
-  check(!hasOrangeBorder(root), "profile cards have no orange outlines");
-  Menu::next();
-  settle();
-  Menu::enter();
-  check(contains(root, "Main") && contains(root, "In use") &&
-        contains(root, LV_SYMBOL_RIGHT) && !contains(root, "Preview >"),
-        "editable profile keeps actual values and arrow-only submenu entries");
-  Menu::next();
-  Menu::next();
-  Menu::next();
-  check(!hasOrangeBorder(root), "profile focus uses fill, not orange borders");
-  Menu::enter();
-  check(contains(root, "Input mode"), "profile opens shared settings list");
-  Menu::enter();
-  Menu::next();
-  Menu::setReportHz(4000);
-  settle();
-  Menu::back();
-  check(Settings::value(1, 0) == 0,
-        "profile refresh and cancel preserve original draft");
-  Menu::back();
-  Menu::back();
-  Menu::back();
-  check(Menu::screen().page == Menu::PageId::Menu,
-        "nested Back returns through profile levels");
-  Menu::next();
-  settle();
-  Menu::enter();
-  check(Menu::screen().page == Menu::PageId::About, "open About");
-  check(!hasNavigationHint(root), "About has no navigation footer");
-  Menu::setPeer("Test board", "2.0");
-  check(contains(root, "Test board"), "peer updates refresh About");
-  Menu::back();
-  Menu::next();
-  settle();
-  Menu::enter();
-  check(Menu::screen().page == Menu::PageId::Monitor, "open Monitor");
-  check(!hasNavigationHint(root), "Monitor has no navigation footer");
-  Menu::back();
-
-  Menu::setProfile(1, 1000, "Main");
-  check(Profile::Data::nameCount() <= Profile::Data::kNamesMax,
-        "profile count includes space for default and new cards");
-  for (int i = 0; i < 3; ++i) {
-    Menu::next();
-    settle();
-  }
-  Menu::enter();
-  Menu::enter();
-  Menu::next();
-  Menu::next();
-  Menu::next();
-  Menu::enter();
-  Menu::setProfile(1, 1, "Main");
-  settle();
-  check(Menu::screen().page == Menu::PageId::Profiles &&
-        !contains(root, "Input mode"),
-        "profile list changes close stale editors and rebuild safely");
-  Menu::back();
-  Menu::setProfile(1, 2, "Main");
 }
 
 void selectHome(uint8_t item) {
@@ -609,131 +440,508 @@ void selectHome(uint8_t item) {
         Menu::screen().item == item, "select home summary");
 }
 
-void homeSummaryChecks(lv_obj_t *root) {
-  selectHome(0);
-  Menu::setLink(false);
-  check(contains(root, "Waiting") && !contains(root, "4000 Hz") &&
-        !contains(root, "Test board") && !contains(root, "Main"),
-        "disconnected summary hides stale board telemetry");
-  Menu::setLink(true);
-  check(contains(root, "Connected") && contains(root, "4000 Hz") &&
-        contains(root, "Test board") && contains(root, "Main"),
-        "connected summary refreshes reported state in place");
-  Menu::setPeer("", "");
-  Menu::setReportHz(0);
-  check(!contains(root, "0 Hz") && contains(root, "--"),
-        "missing peer identity and rate stay unknown");
-  Menu::setPeer("Test board", "2.0");
-  Menu::setReportHz(4000);
+void seedMenu() {
+  Menu::init();
+  Menu::setInputCount(16);
+  const Model::ProfileEntry entries[] = {
+      {0, "Default"}, {1, "Main"}, {7, "Arcade"}};
+  Menu::setProfileList(entries, 3);
+  uint8_t targets[Settings::KEY_COUNT];
+  for (uint8_t i = 0; i < Settings::KEY_COUNT; ++i) {
+    targets[i] = i;
+  }
+  for (uint8_t profile : {uint8_t(0), uint8_t(1), uint8_t(7)}) {
+    Settings::setMapping(profile, targets, sizeof targets);
+  }
+  for (int i = 0; i < 6; ++i) {
+    settle();
+  }
+}
 
-  selectHome(1);
-  check(contains(root, "INPUT / LOCAL PREVIEW") &&
-        contains(root, "Button") && contains(root, "60%") &&
-        contains(root, "8000 Hz") && !contains(root, "4000 Hz"),
-        "Options summary reads the shared draft, not the reported rate");
-  Menu::enter();
-  Menu::enter();
-  Menu::next();
-  Menu::enter();
-  Menu::back();
-  check(contains(root, "Gamepad"),
-        "accepted option appears on returning to the home summary");
-  Menu::enter();
-  Menu::enter();
-  Menu::prev();
-  Menu::back();
-  Menu::back();
-  check(contains(root, "Gamepad"),
-        "cancelled option does not change the home summary");
-  lv_obj_update_layout(root);
-  lv_obj_t *hero = findLabel(root, "Gamepad");
-  check(hero && lv_obj_get_width(hero) == 215 &&
-        lv_obj_get_style_text_font(hero, LV_PART_MAIN) ==
-            &lv_font_montserrat_20,
-        "headline has full column width and stronger typography");
+void editorChecks(lv_obj_t *root) {
+  check(std::strcmp(Settings::field(Settings::InputMode).key,
+                    "usb.input_mode") == 0 &&
+        Settings::field(Settings::InputMode).reboot,
+        "USB mode retains its protocol key and reboot requirement");
+  check(!Settings::field(Settings::ReportRate).key[0] &&
+        !Settings::editable(1, Settings::ReportRate),
+        "board report rate is telemetry, not an invented setting");
+  check(Settings::field(Settings::LedBrightness).maximum == 128 &&
+        Settings::field(Settings::LedSaturation).maximum == 255 &&
+        Settings::field(Settings::LedHue).maximum == 360,
+        "lighting fields keep raw protocol ranges");
+  check(Settings::PROFILE_MAX == 15 && Settings::KEY_COUNT == 32,
+        "profile ID and remap capacity match the board");
+  check(std::strcmp(Settings::keyName(0), "UP") == 0 &&
+        std::strcmp(Settings::keyName(4), "B1") == 0 &&
+        std::strcmp(Settings::keyName(31), "E8") == 0 &&
+        std::strcmp(Settings::keyName(255), "Unmapped") == 0,
+        "mapping uses GamepadButton wire values including Unmapped");
+
   Settings::Editor editor;
-  editor.open(root, 1, "Main", 0);
+  editor.open(root, 1, "Main", Settings::InputMode);
+  check(contains(root, "Generic HID") && contains(root, "Restart / draft"),
+        "USB editor names actual modes and reboot semantics");
+  editor.move(-4); // 14 -> 3, including the disabled keyboard entry.
+  editor.accept();
+  check(editor.isOpen() && Settings::value(1, Settings::InputMode) == 14,
+        "unsupported keyboard mode cannot be committed");
+  editor.move(1);
+  editor.back();
+  check(Settings::value(1, Settings::InputMode) == 14,
+        "USB mode cancel preserves its sparse enum value");
+  editor.open(root, 1, "Main", Settings::InputMode);
+  editor.move(-3); // 14 -> 4.
+  editor.accept();
+  check(Settings::value(1, Settings::InputMode) == 4 &&
+        Settings::value(7, Settings::InputMode) == 14,
+        "USB mode saves protocol value 4 for PS4, scoped by profile");
+
+  editor.open(root, 1, "Main", Settings::Socd);
+  editor.move(-3);
+  editor.accept();
+  check(Settings::value(1, Settings::Socd) == 1,
+        "Neutral uses SOCD value 1 rather than an old preview index");
+  editor.open(root, 1, "Main", Settings::Socd);
+  editor.move(1);
+  editor.back();
+  check(Settings::value(1, Settings::Socd) == 1,
+        "cancelled SOCD choice does not change its draft");
+
+  editor.open(root, 1, "Main", Settings::LedBrightness);
+  check(contains(root, "128"), "LED brightness starts at raw maximum 128");
+  editor.move(-1);
+  editor.back();
+  check(Settings::value(1, Settings::LedBrightness) == 128,
+        "numeric cancellation leaves LED brightness unchanged");
+  editor.open(root, 1, "Main", Settings::LedBrightness);
   editor.move(-1);
   editor.accept();
-  Menu::refresh();
+  char formatted[40];
+  Settings::format(1, Settings::LedBrightness, formatted, sizeof formatted);
+  check(Settings::value(1, Settings::LedBrightness) == 127 &&
+        std::strcmp(formatted, "127 (99%)") == 0,
+        "brightness retains the raw value and only derives the percentage");
+  editor.open(root, 0, "Default", Settings::LedBrightness);
+  editor.move(-1000);
+  editor.accept();
+  check(Settings::value(0, Settings::LedBrightness) == 128 &&
+        contains(root, "Read-only"), "factory lighting is read-only");
+  editor.close();
+  editor.open(root, 99, "Unknown", Settings::LedBrightness);
+  editor.move(-100);
+  editor.accept();
+  editor.close();
+  check(Settings::value(0, Settings::LedBrightness) == 128,
+        "invalid profile never aliases the factory draft");
+  editor.open(root, 1, "Main", -1, Settings::Group::Lighting);
+  check(contains(root, "RGB STRIP") && contains(root, "LED EFFECT") &&
+        !contains(root, "SOCD MODE"), "lighting is a separate settings group");
+  editor.move(4);
+  editor.accept();
+  check(contains(root, "LED REFRESH"), "fifth lighting field is reachable");
+  editor.back();
+  editor.back();
 
-  selectHome(2);
-  check(contains(root, "MAPPING / LOCAL PREVIEW") && contains(root, "Main") &&
-        contains(root, "16") && contains(root, "2") &&
-        contains(root, "Editable") && !contains(root, "hold"),
-        "Mapping summarizes actual input capacity and remapped draft slots");
-  Menu::setProfile(2, 2, "Second");
-  check(contains(root, "Second") && contains(root, "0"),
-        "Mapping summary follows the active profile's independent draft");
-  Menu::setProfile(99, 100, "External");
-  check(contains(root, "Unavailable") && contains(root, "--") &&
-        !contains(root, "2"),
-        "unsupported Mapping scope does not borrow another profile's changes");
+  Settings::MappingEditor mapping;
+  mapping.open(root, 1, 0);
+  mapping.move(31);
+  mapping.accept();
+  check(Settings::mapping(1, 0) == 31,
+        "mapping chooses a target beyond the physical input count");
+  mapping.open(root, 1, 0);
+  mapping.move(1);
+  mapping.accept();
+  check(Settings::mapping(1, 0) == 255, "Unmapped commits wire sentinel 255");
+  mapping.open(root, 1, 15);
+  mapping.move(-11); // R3 (15) -> B1 (4).
+  mapping.back();
+  check(Settings::mapping(1, 15) == 15, "mapping cancel retains the target");
+  mapping.open(root, 1, 15);
+  mapping.move(-11);
+  mapping.accept();
+  check(Settings::mapping(1, 15) == 4 &&
+        Settings::mapping(1, 31) == 31 &&
+        Settings::mapping(7, 15) == 15,
+        "editing one input preserves table padding and other profiles");
+  mapping.open(root, 0, 0);
+  mapping.move(1);
+  mapping.accept();
+  check(Settings::mapping(0, 0) == 0, "factory mapping cannot be changed");
+  mapping.close();
+  mapping.open(root, 1);
+  mapping.move(15);
+  check(contains(root, "BTN15") &&
+        labelsUseFont(lv_obj_get_child(root, -1), &lv_font_montserrat_12),
+        "profile mapping scrolls physical inputs in compact type");
+  mapping.back();
+  uint8_t invalid[Settings::KEY_COUNT] = {};
+  invalid[31] = 254;
+  check(!Settings::setMapping(1, invalid, sizeof invalid) &&
+        Settings::mapping(1, 31) == 31,
+        "invalid table is rejected atomically");
+  mapping.open(root, 1, 15);
+  mapping.move(1);
+  Menu::setInputCount(4);
+  mapping.accept();
+  check(!mapping.isOpen() && Settings::mapping(1, 15) == 4,
+        "a removed physical input cannot commit a stale target dialog");
+  mapping.open(root, 1);
+  mapping.move(3);
+  Menu::setInputCount(1);
+  mapping.accept();
+  check(mapping.isOpen() && !contains(lv_obj_get_child(root, -1), "BTN3"),
+        "stale mapping list selection reloads the remaining inputs");
+  mapping.close();
+  Menu::setInputCount(16);
+}
+
+void navigationChecks(lv_obj_t *root) {
   selectHome(1);
-  check(contains(root, "--") && !contains(root, "Button") &&
-        !contains(root, "60%"), "unsupported Options scope stays unavailable");
-  Menu::setProfile(0, 2, "Ignored factory name");
-  selectHome(2);
-  check(contains(root, "Default") && contains(root, "Read-only") &&
-        contains(root, "0"), "factory mapping has explicit read-only scope");
+  Menu::enter();
+  check(contains(root, "USB INPUT MODE") && contains(root, "SOCD MODE") &&
+        contains(root, "FOUR-WAY MODE") && contains(root, "REPORT RATE"),
+        "Options starts with real USB and direction settings plus telemetry");
+  check(!contains(root, "LED BRIGHTNESS") && !hasNavigationHint(root),
+        "Options does not mix strip brightness or navigation hints");
+  Menu::next();
+  Menu::next();
+  Menu::next();
+  const uint32_t children = lv_obj_get_child_count(root);
+  Menu::enter();
+  check(lv_obj_get_child_count(root) == children,
+        "report-rate row does not open an editor");
+  for (int i = 0; i < 3; ++i) Menu::next();
+  check(contains(root, "RELEASE DEBOUNCE"),
+        "Options scrolls to system settings without adding a new page");
+  Menu::back();
 
-  Menu::setProfile(1, 2, "Main");
+  selectHome(2);
+  Menu::enter();
+  check(Menu::screen().page == Menu::PageId::Mapping &&
+        contains(root, "BTN0") && contains(root, "Unmapped"),
+        "Mapping separates source BTN0 from its Unmapped destination");
+  for (int i = 0; i < 20; ++i) Menu::next();
+  settle();
+  check(Menu::screen().item == 15 && contains(root, "B1"),
+        "Mapping clamps to physical inputs, showing protocol target B1");
+  Menu::setInputCount(4);
+  check(Menu::screen().item == 3 && !contains(root, "BTN15"),
+        "reduced input count clamps selection before drawing");
+  Menu::setInputCount(0);
+  Menu::enter();
+  check(contains(root, "INPUT COUNT UNKNOWN"),
+        "unknown hardware input count is not fabricated");
+  Menu::setInputCount(32);
+  for (int i = 0; i < 40; ++i) Menu::next();
+  settle();
+  check(Menu::screen().item == 31 && contains(root, "BTN31"),
+        "selector supports all 32 physical inputs");
+  Menu::enter();
+  check(contains(root, "BTN31 / Target"),
+        "32-input selector and full target dialog fit together");
+  Menu::back();
+  Menu::back();
+  Menu::setInputCount(16);
+
   selectHome(3);
-  check(contains(root, "ACTIVE PROFILE") && contains(root, "PROFILE ID") &&
-        contains(root, "USER TOTAL") && contains(root, "Main") &&
-        !hasPositionFraction(root),
-        "Profiles separates user count from default without an ID fraction");
-  Menu::setProfile(1, 1000, "Main");
-  check(contains(root, "1000"),
-        "Profiles summary reports the model count without claiming a UI cap");
-  Menu::setProfile(1, 2,
-      "A very long profile name that needs truncation at the column edge");
+  Menu::enter();
+  check(Profile::Data::nameCount() == 4 &&
+        Profile::Data::profileId(2) == 7 &&
+        Profile::Data::isNew(3),
+        "Profiles uses supplied sparse IDs and a separate New entry");
+  Menu::next();
+  settle();
+  Menu::enter();
+  check(contains(root, "NAME") && contains(root, "STATE") &&
+        contains(root, LV_SYMBOL_RIGHT), "profile rows retain uppercase labels");
+  Menu::setInputCount(0);
+  Menu::next();
+  Menu::next();
+  Menu::next();
+  Menu::enter(); // Mapping is unavailable until the physical count is known.
+  Menu::next();
+  Menu::next();
+  Menu::enter();
+  check(contains(root, "RGB STRIP") && contains(root, "LED EFFECT"),
+        "unavailable Mapping does not trap focus before profile RGB STRIP");
+  Menu::setInputCount(16);
+  Menu::back();
+  Menu::back();
+  Menu::back();
+  check(Menu::screen().page == Menu::PageId::Menu,
+        "Back unwinds lighting, profile menu and profile level");
+
+  selectHome(3);
+  Menu::enter();
+  Menu::next();
+  settle();
+  Menu::enter();
+  for (int i = 0; i < Profile::Data::Options; ++i) Menu::next();
+  Menu::enter();
+  const Model::ProfileEntry replaced[] = {
+      {0, "Default"}, {7, "Arcade"}, {12, "Travel"}};
+  Menu::setProfileList(replaced, 3);
+  check(!contains(root, "USB INPUT MODE"),
+        "same-size profile list with new IDs closes stale editors");
+  Menu::setProfileList(nullptr, 0);
+  check(Profile::Data::nameCount() == 2 &&
+        Profile::Data::profileId(0) == model().profile_id &&
+        contains(root, "Active only"),
+        "without a list, only the known active profile is displayed");
+  Menu::back();
+
+  selectHome(4);
+  Menu::enter();
+  Menu::setPeer("Test board", "2.0");
+  check(contains(root, "Test board"), "About refreshes board identity");
+  Menu::back();
+  selectHome(0);
+  Menu::enter();
+  check(!hasNavigationHint(root), "Monitor has no navigation footer");
+  Menu::back();
+}
+
+void homeSummaryChecks(lv_obj_t *root) {
+  selectHome(0);
+  Menu::setReportHz(4000);
+  Menu::setLink(false);
+  check(contains(root, "Waiting") && !contains(root, "4000 Hz"),
+        "disconnected summary hides stale telemetry");
+  Menu::setLink(true);
+  check(contains(root, "Connected") && contains(root, "4000 Hz"),
+        "connected summary updates telemetry");
+  selectHome(1);
+  check(contains(root, "PS4") && contains(root, "Neutral") &&
+        contains(root, "4000 Hz") && !contains(root, "8000 Hz"),
+        "Options summary combines accurate draft enums and read-only rate");
+  selectHome(2);
+  check(contains(root, "ASSIGNED") && contains(root, "15"),
+        "mapping summary counts assigned targets, not identity differences");
+  Menu::setInputCount(0);
+  check(contains(root, "--"), "unknown input count remains unknown in summary");
+  Menu::setInputCount(16);
+  Menu::setProfile(15, 16, "Last profile");
+  check(contains(root, "Last profile") && contains(root, "Editable"),
+        "profile ID 15 is supported, not confused with its list position");
+  Menu::setProfile(99, 16, "Unknown");
+  check(contains(root, "Unavailable"), "invalid profile is not editable");
+  Menu::setProfile(0, 16, "Default");
+  check(contains(root, "Read-only"), "factory profile is shown read-only");
+  Menu::setProfile(1, 16, "Main");
+  selectHome(3);
+  check(contains(root, "STORED") && contains(root, "16") &&
+        !contains(root, "USER TOTAL"),
+        "profile count is labeled as stored total, including factory");
+  char reused[80] = "Renamed profile";
+  Menu::setProfile(1, 16, reused);
+  reused[0] = 'X';
+  check(contains(root, "Renamed profile"),
+        "model owns profile names independently of receive buffers");
+  Menu::setProfile(1, 16, reused);
+  check(contains(root, "Xenamed profile"), "same-ID rename refreshes the screen");
+  Menu::setProfile(1, 16,
+      "A very long profile name that must fit into one bounded headline");
   lv_obj_t *caption = findLabel(root, "ACTIVE PROFILE");
-  hero = caption ? lv_obj_get_child(lv_obj_get_parent(caption), 1) : nullptr;
+  lv_obj_t *hero = caption
+      ? lv_obj_get_child(lv_obj_get_parent(caption), 1) : nullptr;
   lv_obj_update_layout(root);
   check(hero && lv_obj_get_style_text_font(hero, LV_PART_MAIN) ==
                     &lv_font_montserrat_14 &&
-        lv_obj_get_width(hero) == 215 && lv_obj_get_height(hero) == 24 &&
         lv_label_get_long_mode(hero) == LV_LABEL_LONG_DOT,
-        "long profile names use smaller type and a bounded one-line headline");
-  Menu::setProfile(1, 2, "Main");
-
+        "long profile names retain compact, bounded typography");
+  Menu::setProfile(1, 3, "Main");
   selectHome(4);
-  check(contains(root, "PANEL FIRMWARE") && contains(root, "MAIN FW") &&
-        contains(root, "2.0") && contains(root, "CHIP") &&
-        contains(root, "ESP32-S3") && contains(root, "DISPLAY") &&
-        contains(root, "428 x 156") && !contains(root, "PROTOCOL"),
-        "About labels describe firmware, chip and display accurately");
-  Menu::setLink(false);
-  check(!contains(root, "2.0") && contains(root, "--"),
-        "disconnected About summary does not present cached main firmware");
-
+  check(contains(root, "PANEL FIRMWARE") && contains(root, "MAIN FW"),
+        "About distinguishes the panel and main board firmware");
   selectHome(0);
   Menu::next();
   Menu::next();
   Menu::setReportHz(2000);
-  check(Menu::screen().item == 2 && contains(root, "MAPPING / LOCAL PREVIEW"),
-        "rapid input and model refresh preserve the intended destination");
   settle();
   check(Menu::screen().item == 2 && contains(root, "MAPPING / LOCAL PREVIEW"),
-        "both home springs settle on the latest summary");
+        "rapid input and model updates settle on the intended summary");
   Menu::prev();
-  Menu::prev();
-  Menu::prev();
-  Menu::next();
-  check(Menu::screen().item == 0 && contains(root, "MAIN BOARD LINK"),
-        "interrupted wraparound can reverse without losing input");
-  Menu::next();
   Menu::enter();
   check(Menu::screen().page == Menu::PageId::Options,
-        "enter during animation opens the intended item immediately");
+        "enter during animation opens the intended item");
   settle();
-  check(lv_anim_count_running() == 0,
-        "leaving home stops callbacks before their widgets are deleted");
+  check(lv_anim_count_running() == 0, "leaving home stops both springs");
   Menu::back();
-  selectHome(0);
   check(!hasNavigationHint(root) && !hasOrangeBorder(root),
-        "new home summaries retain hint-free, accent-only styling");
+        "corrected menus preserve hint-free and accent-only presentation");
+}
+
+void profileActionChecks(lv_obj_t *root) {
+  namespace Actions = Profile::Actions;
+  const Model::ProfileEntry original[] = {
+      {0, "Default"}, {1, "Main"}, {7, "Arcade"}};
+  Actions::configure(Actions::Backend::Simulator);
+  check(Menu::setProfiles(original, 3, 1), "atomic profile snapshot accepted");
+  const Model::ProfileEntry partial[] = {{1, "Main"}, {7, "Arcade"}};
+  check(!Menu::setProfiles(partial, 2, 1) && model().listed_profiles == 3,
+        "a full acknowledged list must include the factory profile");
+  selectHome(3);
+  Menu::enter();
+  for (int i = 0; i < 20; ++i) Menu::prev();
+  Menu::next();
+  Menu::next(); // No settle: Enter must use the final target, not the animation.
+  Menu::enter();
+  Menu::next();
+  Menu::next();
+  Menu::enter();
+  check(contains(root, "Activate Arcade?") && contains(root, "CANCEL") &&
+        contains(root, "CONFIRM"),
+        "rapid profile navigation activates the intended sparse ID with cancel default");
+  Menu::enter(); // Default Cancel.
+  Actions::Request request;
+  check(!Actions::take(request) && model().profile_id == 1,
+        "default activation cancel emits no request and changes no active marker");
+  Menu::enter();
+  Menu::next();
+  Menu::enter();
+  check(contains(root, "Please wait") && model().profile_id == 1,
+        "confirmed activation waits for acknowledgement without optimistic state");
+  check(Actions::take(request) && request.kind == Actions::Kind::Activate &&
+        request.profile == 7 && !Actions::take(request),
+        "activation request carries the actual ID and is consumed once");
+  check(!Actions::activate(0), "second mutation is refused while one is pending");
+  const uint32_t activation = request.token;
+  check(!Actions::complete(activation + 1, original, 3, 7) &&
+        model().profile_id == 1, "unrelated reply cannot switch the active profile");
+  check(Actions::complete(activation, original, 3, 7) &&
+        model().profile_id == 7 && contains(root, "Profile active"),
+        "matching activation reply updates the marker and result window");
+  check(!Actions::complete(activation, original, 3, 1),
+        "duplicate reply cannot roll the active profile back");
+  Menu::enter();
+  check(!Profile::Popup::isOpen() && contains(root, "ACTIVE"),
+        "acknowledged active profile has a non-actionable ACTIVE row");
+  Menu::enter();
+  check(!Profile::Popup::isOpen(), "ACTIVE does not submit redundant activation");
+  Menu::back(); // Menu -> names.
+  Menu::next(); // New, after Arcade.
+  Menu::enter();
+  check(contains(root, "COPY FROM") && contains(root, "Default"),
+        "New entry opens a source-profile selector, including factory");
+  Menu::next(); // Main source.
+  Menu::enter();
+  check(contains(root, "Create Profile 1 from Main?") && contains(root, "CANCEL") &&
+        contains(root, "CONFIRM"),
+        "creation confirmation names the source and automatic display name");
+  Menu::back();
+  check(contains(root, "COPY FROM") && !Actions::take(request),
+        "Back before creation submission returns to sources without a mutation");
+  Menu::enter();
+  Menu::next();
+  Menu::enter();
+  check(model().listed_profiles == 3 && Actions::take(request) &&
+        request.kind == Actions::Kind::Create && request.profile == 1,
+        "creating a copy leaves the list unchanged until the reply");
+  const Model::ProfileEntry created[] = {
+      {0, "Default"}, {1, "Main"}, {7, "Arcade"}, {12, "Profile 1"}};
+  check(Actions::complete(request.token, created, 4, 7, 12) &&
+        model().profile_id == 7 && model().profile_count == 4 &&
+        contains(root, "Profile created"),
+        "creation uses the returned ID, preserves active selection and keeps result visible");
+  Menu::enter();
+  check(Menu::screen().item == 3 && !Profile::Popup::isOpen(),
+        "closing creation result focuses the newly created profile, not New");
+  Menu::enter(); // Created profile menu.
+  Menu::next();
+  Menu::next();
+  Menu::enter();
+  Menu::next();
+  Menu::enter();
+  check(Actions::take(request), "created profile can be submitted for activation");
+  Actions::fail(request.token, Actions::Error::Rejected);
+  check(contains(root, "Operation failed") && model().profile_id == 7,
+        "refused activation reports failure without changing the active profile");
+  Menu::back();
+  Menu::back();
+  Menu::back(); // Home.
+
+  check(Actions::activate(0) && Actions::take(request),
+        "factory is a valid activation target despite read-only settings");
+  check(Actions::complete(request.token, created, 4, 0),
+        "factory activation can be acknowledged");
+  check(Actions::activate(1) && Actions::take(request), "timeout request queued");
+  const uint32_t expired = request.token;
+  for (int i = 0; i < 6; ++i) settle();
+  check(Actions::status().state == Actions::State::Failed &&
+        Actions::status().error == Actions::Error::Timeout &&
+        model().profile_id == 0 && !Actions::complete(expired, created, 4, 1),
+        "timeout and late reply never produce false success");
+  check(!Actions::create(1, "Retry") &&
+        Actions::status().error == Actions::Error::RefreshRequired,
+        "uncertain outcome blocks blind retries until a fresh list arrives");
+  Menu::setProfiles(created, 4, 0);
+
+  Actions::configure(Actions::Backend::Coprocessor);
+  Menu::setLink(true);
+  check(Actions::activate(1) && Actions::take(request),
+        "Coprocessor adapter can consume the same UI intent");
+  Menu::setLink(false);
+  Actions::tick();
+  check(Actions::status().error == Actions::Error::Disconnected &&
+        model().profile_id == 0, "disconnect fails a pending operation safely");
+  Actions::configure(Actions::Backend::Unavailable);
+  Profile::Popup::create(root);
+  check(contains(root, "Profile commands are not connected yet.") &&
+        !Actions::take(request), "unwired firmware cannot report simulated success");
+  Profile::Popup::close();
+
+  Actions::configure(Actions::Backend::Simulator);
+  Menu::setProfileList(nullptr, 0);
+  Profile::Popup::create(root);
+  check(contains(root, "Waiting for the complete profile list."),
+        "creation waits for a real list instead of inferring IDs from count");
+  Profile::Popup::close();
+  Model::ProfileEntry full[16];
+  for (uint8_t i = 0; i < 16; ++i) {
+    full[i].id = i;
+    std::snprintf(full[i].name, sizeof full[i].name, "Stored %u", (unsigned)i);
+  }
+  Menu::setProfiles(full, 16, 1);
+  selectHome(3);
+  Menu::enter();
+  for (int i = 0; i < 20; ++i) Menu::next();
+  Menu::enter();
+  check(contains(root, "All 15 user profile slots are occupied.") &&
+        model().profile_count == 16,
+        "full profile store has a clear New refusal, without phantom entries");
+  Menu::back();
+  Menu::back();
+
+  Menu::setProfiles(original, 3, 1);
+  check(Actions::activate(7) && Actions::take(request), "invalid reply test queued");
+  const Model::ProfileEntry duplicate[] = {{0, "Default"}, {7, "A"}, {7, "B"}};
+  check(!Actions::complete(request.token, duplicate, 3, 7) &&
+        model().profile_id == 1 && model().listed_profiles == 3,
+        "malformed list is rejected without partially publishing the snapshot");
+  Menu::setProfiles(original, 3, 1);
+  check(Actions::create(1, "Copy") && Actions::take(request),
+        "create with valid source is queued");
+  check(!Actions::complete(request.token, original, 3, 1, 1) &&
+        model().listed_profiles == 3, "creation cannot overwrite an existing ID");
+
+  Menu::setProfiles(original, 3, 1);
+  ThetaGP::Simulate::Profiles::init();
+  check(Actions::create(1, "Simulation copy"), "simulator copy queued");
+  ThetaGP::Simulate::Profiles::tick();
+  check(model().listed_profiles == 3, "simulator backend also waits before acknowledging");
+  for (int i = 0; i < 30; ++i) {
+    s_now += 10;
+    lv_timer_handler();
+    ThetaGP::Simulate::Profiles::tick();
+  }
+  check(model().listed_profiles == 4 && model().profiles[2].id == 2 &&
+        model().profile_id == 1 &&
+        Settings::value(2, Settings::InputMode) == Settings::value(1, Settings::InputMode) &&
+        Settings::mapping(2, 0) == Settings::mapping(1, 0),
+        "delayed simulator acknowledgement creates a copy without activating it");
+  check(!hasOrangeBorder(root) && !hasNavigationHint(root),
+        "profile action flow preserves accent-only, hint-free styling");
 }
 
 } // namespace
@@ -754,9 +962,11 @@ int main() {
   indexedLabelChecks(root);
   selectorChecks(root);
   modalChecks(root);
+  seedMenu();
   editorChecks(root);
   navigationChecks(root);
   homeSummaryChecks(root);
+  profileActionChecks(root);
   lv_mem_monitor_t memory;
   lv_mem_monitor(&memory);
   check(memory.max_used < 64 * 1024, "UI fits the firmware LVGL heap budget");

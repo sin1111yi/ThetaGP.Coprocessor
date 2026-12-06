@@ -24,12 +24,18 @@
 #include <cstdint>
 
 #include "lvgl.h"
+#include "ui/settings.h"
 
 namespace ThetaGP::Ui::Profile::Popup {
 
 // The profile supplies the scope; the shared editors own modal presentation.
 void open(lv_obj_t *parent, uint8_t profile, const char *context,
-          bool mapping = false);
+          bool mapping = false,
+          Settings::Group group = Settings::Group::Options);
+void create(lv_obj_t *parent);
+void activate(lv_obj_t *parent, uint8_t profile, const char *name);
+bool isAction();
+void refresh();
 bool isOpen();
 void move(int step);
 void enter();

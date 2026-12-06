@@ -127,7 +127,7 @@ waiting for wall-clock time:
 
 ```sh
 python3 simulate/launch.py -- --page options --dump simulate/build/options.ppm
-python3 simulate/launch.py -- --page options --actions next,enter --dump simulate/build/brightness.ppm
+python3 simulate/launch.py -- --page options --actions next,enter --dump simulate/build/socd.ppm
 ```
 
 `--page` accepts `home`, `monitor`, `options`, `mapping`, `profiles` and
@@ -182,9 +182,10 @@ With Visual Studio on Windows, from PowerShell:
 .\simulate\build\Release\frame_test.exe
 ```
 
-`ui_test` checks shared dialogs, scrolling, confirmation and cancellation,
-profile isolation, home-summary data and interrupted navigation through the
-real pages. CTest runs it alongside `frame_test`.
+`ui_test` checks shared dialogs, virtualized scrolling, confirmation and
+cancellation, protocol-valued settings, sparse profile IDs, full mapping
+tables, home-summary data and interrupted navigation through the real pages.
+CTest runs it alongside `frame_test` and a bounded `compare` smoke test.
 
 `compare` drives the menu through a fixed script on a fake clock — the home
 cards, a move interrupted by a move, the profile level's names, menu, window
@@ -198,9 +199,9 @@ refactor is shown not to change the panel. To compare against another commit,
 Home keeps the curved menu and position rail, with one full-width headline
 and three subdued facts for each entry. Monitor reads board telemetry and
 shows unknown values while disconnected; Options and Mapping explicitly
-summarize the current profile's local preview. Mapping counts slots changed
-from their initial identity mapping. Profiles separates the active ID, user
-total and read-only Default; About distinguishes panel firmware, main-board
+summarize the current profile's local preview. Mapping counts assigned inputs,
+independently of the table's capacity. Profiles separates the active ID,
+stored total and read-only Default; About distinguishes panel firmware, main-board
 firmware, chip and display. Long headlines fall back to smaller type and
 ellipsis. Rapid navigation targets the latest selection immediately, even
 before its spring finishes.
@@ -220,7 +221,11 @@ counter; the thumb follows the cursor from the first to the last option.
 Empty and single-option lists have no position bar.
 
 Mapping uses the spring-scrolling `ui/widgets/selector`: source slots are
-shown as `BTN0` through `BTN15`, separate from the target names.
+shown as `BTN0` onward, separate from the target names. The supplied physical
+input count limits the selector (up to 32); an unknown count shows a waiting
+state. Only five rows are instantiated, even for a 32-input board. Destinations
+use the protocol's 32 GamepadButton values plus `Unmapped` (255). Editing one
+input preserves every other entry in the full 32-element table.
 `ui/widgets/indexed_label` keeps the word and number on one baseline without
 an inserted space: a smaller neutral prefix and a larger, accented index.
 The focused input stays centred; navigation stops at either end. Confirm
@@ -232,10 +237,46 @@ Profile menu field names are uppercase, submenu entries use only a chevron,
 and the profile page has no browse/preview header caption.
 
 `ui/settings` uses these components for both the Options page and profile
-popups. Options and mappings are previews held separately for up to four
-profiles during the current run; they are not persisted or sent to the main
-board. Default is read-only. The monitor continues to show board-reported
-state, and creating profiles or changing lighting is not implemented.
+popups. Options carries USB input mode, the five SOCD modes, four-way mode,
+read-only report rate, log level and press/release debounce counts. USB mode
+uses the sparse protocol values and marks HID fallback modes, the unsupported
+keyboard entry, configuration-only mode and the restart requirement. RGB STRIP
+has its own profile popup: effect, brightness (raw 0-128, with a percentage for
+display), hue (0-360), saturation (0-255), and refresh rate (1-100 Hz).
+
+Drafts are held by profile ID (0-15) during the current run; they are not
+persisted or sent to the main board yet. Default is read-only. Profile entries
+use explicit IDs and names, not a sequence reconstructed from the reported
+count; until that list arrives, only the active profile is shown. The simulator
+provides an explicit fixture (four inputs, sparse profiles and a complete
+mapping table). Production firmware does not use that fixture.
+
+Profiles ends with `+ NEW PROFILE`: choose an existing profile to copy, then
+confirm the generated name (`Profile 1`, `Profile 2`, ...; these are names, not
+reserved IDs). Creating does not activate the copy. To switch, open a profile,
+select `ACTIVATE` and confirm; the current profile instead shows `ACTIVE`.
+Default cannot be edited but can be activated or used as a copy source.
+Confirmation shows CANCEL and CONFIRM side by side; direction keys move the
+focus, defaulting to CANCEL. Back before submission cancels; Back after
+submission dismisses the window without pretending to cancel the operation.
+
+`ui/profile/profile_actions` queues one intent at a time, with a token and a
+three-second timeout. Submission changes no profile list or active marker.
+A matching success and an authoritative list publish IDs, names, count and
+active selection together. Failure, disconnection and timeout show no false
+success; an uncertain outcome requires a fresh list before another attempt.
+The simulator supplies delayed acknowledgements through
+`simulate/profile_simulator`; its copies are local preview fixtures and last
+only for the current process. The Profiles header and action windows explicitly
+say `Simulator`. Firmware leaves the backend unavailable until it is wired.
+
+CDC and UART are distinct: Toolkit uses CDC; UART exchanges Coprocessor
+messages only (navigation to the panel, configuration operations back to the
+main board and their replies). Common configuration semantics do not make
+UART a Toolkit endpoint. The current Link.proto path handles identity, state,
+navigation and heartbeat only. The profile intent/reply seam is ready, but
+encoding these operations as Coprocessor messages and handling their replies
+is not implemented here. No ThetaGP firmware is modified for the UI work.
 
 ## Where things are
 

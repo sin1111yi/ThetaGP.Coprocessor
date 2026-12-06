@@ -29,12 +29,14 @@ namespace ThetaGP::Ui::Pages {
 
 void drawOptions(lv_obj_t *parent, uint8_t selected) {
   const uint8_t profile = Settings::activeProfile();
-  for (uint8_t i = 0; i < Settings::COUNT; ++i) {
+  const uint8_t top = selected >= 4 ? selected - 3 : 0;
+  for (uint8_t row = 0; row < 4 && top + row < Settings::OPTIONS_COUNT; ++row) {
+    const uint8_t i = top + row;
     char value[24];
     Settings::format(profile, i, value, sizeof value);
-    Widgets::settingRow(parent, i * 24, 404, Settings::name(i), value,
+    Widgets::settingRow(parent, row * 24, 404, Settings::name(i), value,
                          i == selected,
-                         profile != 0 && profile <= Settings::PROFILE_MAX);
+                         Settings::editable(profile, i));
   }
 }
 

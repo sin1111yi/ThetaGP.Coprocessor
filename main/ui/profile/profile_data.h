@@ -32,19 +32,18 @@ namespace ThetaGP::Ui::Profile::Data {
 
 // The lines one window carries, and the menu's own count.
 inline constexpr int kRows = 4;
-inline constexpr int kMenuRows = 5;
-inline constexpr int kMenuOptions = 3;
+enum Row : uint8_t { Name, State, Activate, Mapping, Options, Lighting };
+inline constexpr int kMenuRows = 6;
 
-// The most names the level carries: the factory profile, the store's, and the
-// plus a profile is made from.
-inline constexpr int kNamesMax = 6;
+// Explicit IDs from profile.list, including the factory profile when present.
+inline constexpr int kNamesMax = 17; // Sixteen stored profiles and New.
 
-// The list the store carries: the factory profile first, then one card per
-// profile, then the plus a profile is made from. The factory profile is the
-// build's own -- it is read and never written.
+// Without a list, only the known active profile is shown. A count is not a list.
 uint8_t profileCount(void);
+uint8_t profileId(uint8_t index);
+bool listComplete();
 bool isFactory(uint8_t index);
-bool isPlus(uint8_t index);
+bool isNew(uint8_t index);
 uint8_t nameCount(void);
 void nameLabel(uint8_t index, char *out, size_t cap);
 bool isActive(uint8_t index);

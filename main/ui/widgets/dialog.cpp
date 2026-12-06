@@ -104,6 +104,11 @@ void Dialog::show(const DialogSpec &spec) {
 
 void Dialog::paint() {
   lv_obj_clean(_body);
+  if (_kind == DialogKind::Message) {
+    Theme::text(_body, _message, &lv_font_montserrat_12,
+                Theme::TEXT, 7, 10, kBodyWidth - 14);
+    return;
+  }
   if (_kind == DialogKind::Number) {
     char number[32];
     std::snprintf(number, sizeof number, "%d%s", _value, _unit);
@@ -125,9 +130,27 @@ void Dialog::paint() {
   if (_kind == DialogKind::Confirm) {
     Theme::text(_body, _message, &lv_font_montserrat_12,
                 Theme::TEXT, 7, 6, kBodyWidth - 14);
-    settingRow(_body, 44, kBodyWidth, _selected ? "Confirm" : "Cancel",
-                _selected ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE,
-                true, true, false, 22, true);
+    constexpr int gap = 8;
+    constexpr int width = (kBodyWidth - gap) / 2;
+    const char *labels[] = {"CANCEL", "CONFIRM"};
+    for (uint8_t i = 0; i < 2; ++i) {
+      const bool focused = _selected == i;
+      lv_obj_t *button = Theme::surface(_body, i * (width + gap), 52,
+                                        width, 24);
+      lv_obj_set_style_radius(button, 5, 0);
+      lv_obj_set_style_border_width(button, 0, 0);
+      lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+      Theme::fill(button, focused ? Theme::SURFACE_HI : Theme::SURFACE);
+      if (focused) {
+        lv_obj_t *mark = Theme::surface(button, 0, 5, 2, 14);
+        lv_obj_set_style_border_width(mark, 0, 0);
+        Theme::fill(mark, Theme::ACCENT);
+      }
+      lv_obj_t *label = Theme::text(button, labels[i], &lv_font_montserrat_12,
+          focused ? Theme::TEXT : Theme::MUTED, 0, 0, width);
+      lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+    }
     return;
   }
   const int top = std::max(0, (int)_selected - kVisibleRows + 1);

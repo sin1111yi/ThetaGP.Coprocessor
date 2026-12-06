@@ -21,6 +21,7 @@
 
 #include "ui/model.h"
 
+#include <cstdio>
 #include <cstring>
 
 #include "ui/menu.h"
@@ -34,6 +35,7 @@ Model s_model;
 // The board the link reports is the board the pages name, so the About page
 // says where the screen it is on actually is.
 char s_boardId[24] = "ThetaGP-H743";
+char s_profileName[128] = "Main";
 
 } // namespace
 
@@ -86,8 +88,41 @@ void setProfile(uint32_t id, uint32_t count, const char *name) {
   }
   s_model.profile_id = id;
   s_model.profile_count = count;
-  if (name != NULL) {
-    s_model.profile_name = name;
+  if (name != NULL && name != s_profileName) {
+    std::strncpy(s_profileName, name, sizeof s_profileName - 1);
+    s_profileName[sizeof s_profileName - 1] = '\0';
+    s_model.profile_name = s_profileName;
+  }
+  refresh();
+}
+
+void setInputCount(uint8_t count) {
+  if (count > 32 || count == s_model.input_count) {
+    return;
+  }
+  s_model.input_count = count;
+  refresh();
+}
+
+void setProfileList(const Model::ProfileEntry *entries, uint8_t count) {
+  if (count > 16 || (!entries && count)) {
+    return;
+  }
+  for (uint8_t i = 0; i < count; ++i) {
+    if (entries[i].id > 15) {
+      return;
+    }
+    for (uint8_t j = 0; j < i; ++j) {
+      if (entries[i].id == entries[j].id) {
+        return;
+      }
+    }
+  }
+  s_model.listed_profiles = count;
+  ++s_model.profile_revision;
+  for (uint8_t i = 0; i < count; ++i) {
+    s_model.profiles[i] = entries[i];
+    s_model.profiles[i].name[sizeof s_model.profiles[i].name - 1] = '\0';
   }
   refresh();
 }
@@ -99,6 +134,35 @@ void setBoard(const char *id) {
   std::strncpy(s_boardId, id, sizeof s_boardId - 1);
   s_boardId[sizeof s_boardId - 1] = '\0';
   s_model.board = s_boardId;
+}
+
+bool setProfiles(const Model::ProfileEntry *entries, uint8_t count,
+                 uint8_t active) {
+  if (!entries || !count || count > 16) return false;
+  int selected = -1;
+  bool factory = false;
+  for (uint8_t i = 0; i < count; ++i) {
+    if (entries[i].id > 15) return false;
+    factory |= entries[i].id == 0;
+    if (entries[i].id == active) selected = i;
+    for (uint8_t j = 0; j < i; ++j) {
+      if (entries[j].id == entries[i].id) return false;
+    }
+  }
+  if (selected < 0 || !factory) return false;
+  for (uint8_t i = 0; i < count; ++i) {
+    s_model.profiles[i] = entries[i];
+    s_model.profiles[i].name[sizeof s_model.profiles[i].name - 1] = '\0';
+  }
+  s_model.listed_profiles = count;
+  ++s_model.profile_revision;
+  s_model.profile_count = count;
+  s_model.profile_id = active;
+  std::snprintf(s_profileName, sizeof s_profileName, "%s",
+                s_model.profiles[selected].name);
+  s_model.profile_name = s_profileName;
+  refresh();
+  return true;
 }
 
 } // namespace Menu

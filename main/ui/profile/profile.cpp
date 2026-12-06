@@ -22,6 +22,7 @@
 #include "ui/profile/profile.h"
 
 #include "ui/profile/profile_data.h"
+#include "ui/profile/profile_actions.h"
 #include "ui/profile/profile_menu.h"
 #include "ui/profile/profile_names.h"
 #include "ui/profile/profile_popup.h"
@@ -40,11 +41,13 @@ Focus s_focus;
 // Which card the mark sits on.
 int s_name;
 uint8_t s_nameCount;
+uint8_t s_ids[Data::kNamesMax];
 
 // The right column: which line the mark is on, and how far the four-line
 // window has travelled into the five.
 int s_row;
 int s_offset;
+bool s_fromNames;
 
 lv_obj_t *s_root;
 
@@ -54,8 +57,8 @@ lv_obj_t *s_root;
 // and no further than the line a window is open on.
 int rightTop(void) {
   int top = s_offset;
-  if (top > Data::kMenuOptions) {
-    top = Data::kMenuOptions;
+  if (top > Data::kMenuRows - kRightRows) {
+    top = Data::kMenuRows - kRightRows;
   }
   return top;
 }
@@ -92,8 +95,11 @@ void openPopup(void) {
   }
   char name[26];
   Data::nameLabel((uint8_t)s_name, name, sizeof name);
-  Popup::open(lv_screen_active(), (uint8_t)s_name, name, s_row == 2);
-  s_focus = kSettings;
+  Popup::open(lv_screen_active(), Data::profileId((uint8_t)s_name), name,
+              s_row == Data::Mapping,
+              s_row == Data::Lighting ? Settings::Group::Lighting
+                                      : Settings::Group::Options);
+  s_focus = Popup::isOpen() ? kSettings : kMenu;
   rightShow();
 }
 
@@ -104,6 +110,9 @@ void openPopup(void) {
 void build(lv_obj_t *root) {
   s_root = root;
   s_nameCount = Data::nameCount();
+  for (uint8_t i = 0; i < s_nameCount; ++i) {
+    s_ids[i] = Data::profileId(i);
+  }
   if (s_name >= s_nameCount) {
     s_name = 0;
   }
@@ -113,14 +122,20 @@ void build(lv_obj_t *root) {
   Menu::build(root);
   Theme::text(root, "Profiles", &lv_font_montserrat_14,
                Theme::TEXT, 8, 0, 160);
+  if (!Data::listComplete()) {
+    Theme::text(root, "Active only", &lv_font_montserrat_12,
+                 Theme::MUTED, 300, 2, 112);
+  } else {
+    Theme::text(root, Actions::context(), &lv_font_montserrat_12,
+                 Theme::MUTED, 300, 2, 112);
+  }
 
   // A page rebuilt under an open window opens it again: the mark keeps the
   // state it was left in.
   if (s_focus == kSettings) {
     openPopup();
-  } else {
-    rightShow();
   }
+  rightShow();
 }
 
 void free(void) {
@@ -132,11 +147,29 @@ void free(void) {
 }
 
 void layout(void) {
-  if (s_nameCount != Data::nameCount()) {
-    Popup::close();
-    s_focus = kNames;
+  bool changed = s_nameCount != Data::nameCount();
+  for (uint8_t i = 0; !changed && i < s_nameCount; ++i) {
+    changed = s_ids[i] != Data::profileId(i);
+  }
+  if (changed) {
+    const bool action = Popup::isAction();
+    uint8_t selected = s_ids[s_name];
+    if (action && Actions::status().state == Actions::State::Succeeded &&
+        Actions::status().request.kind == Actions::Kind::Create) {
+      selected = Actions::status().created;
+    }
+    if (!action) {
+      Popup::close();
+      s_focus = kNames;
+    }
     lv_obj_t *root = s_root;
-    free();
+    Names::stop();
+    Names::drop();
+    Menu::drop();
+    s_name = 0;
+    for (uint8_t i = 0; i < Data::nameCount(); ++i) {
+      if (Data::profileId(i) == selected) s_name = i;
+    }
     lv_obj_clean(root);
     build(root);
   }
@@ -152,10 +185,9 @@ void move(int step) {
     if (target < 0 || target >= s_nameCount) {
       return;
     }
-    Names::slide(step, [](uint8_t index) {
-      s_name = index;
-      rightShow();
-    });
+    s_name = target;
+    Names::slide((uint8_t)s_name);
+    rightShow();
     break;
   }
   case kMenu: {
@@ -192,9 +224,12 @@ void move(int step) {
 void enter(void) {
   switch (s_focus) {
   case kNames:
-    if (Data::isPlus((uint8_t)s_name)) {
-      // A profile is made from this card, which is the link's work.
-      return;
+    s_fromNames = Data::isNew((uint8_t)s_name);
+    if (s_fromNames) {
+      Popup::create(lv_screen_active());
+      s_focus = kSettings;
+      rightShow();
+      break;
     }
     // The focus leaves the names for the profile's own menu.
     s_focus = kMenu;
@@ -203,12 +238,24 @@ void enter(void) {
     rightShow();
     break;
   case kMenu:
-    if (s_row == Data::kMenuOptions || s_row == 2) {
+    s_fromNames = false;
+    if (s_row == Data::Activate && !Data::isActive((uint8_t)s_name)) {
+      char name[32];
+      Data::nameLabel((uint8_t)s_name, name, sizeof name);
+      Popup::activate(lv_screen_active(), Data::profileId((uint8_t)s_name), name);
+      if (Popup::isOpen()) s_focus = kSettings;
+      rightShow();
+    } else if (s_row == Data::Options || s_row == Data::Mapping ||
+               s_row == Data::Lighting) {
       openPopup();
     }
     break;
   case kSettings:
     Popup::enter();
+    if (!Popup::isOpen()) {
+      s_focus = s_fromNames ? kNames : kMenu;
+      rightShow();
+    }
     break;
   }
 }
@@ -220,7 +267,7 @@ bool leave(void) {
     if (Popup::isOpen()) {
       return true;
     }
-    s_focus = kMenu;
+    s_focus = s_fromNames ? kNames : kMenu;
     s_offset = 0;
     if (s_row >= kRightRows) {
       s_offset = s_row - kRightRows + 1;

@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "ui/model.h"
 
@@ -30,55 +31,106 @@ namespace ThetaGP::Ui::Settings {
 
 namespace {
 
-const char *const kNames[COUNT] = {
-    "Input mode", "Brightness", "SOCD", "Report rate"};
-const char *const kModes[] = {"Button", "Gamepad"};
-const char *const kSocd[] = {"Off", "Up priority", "Down priority"};
-const int kRates[] = {1000, 2000, 4000, 8000};
-const char *const kKeys[KEY_COUNT] = {
-    "B1", "B2", "B3", "B4", "L1", "R1", "L2", "R2",
-    "S1", "S2", "L3", "R3", "A1", "A2", "UP", "DN"};
+constexpr Field kFields[COUNT] = {
+    {"usb.input_mode", "USB INPUT MODE", 0, 255, 14, 1, true},
+    {"map.socd", "SOCD MODE", 0, 4, 4, 1},
+    {"map.four_way", "FOUR-WAY MODE", 0, 1, 0, 1},
+    {"", "REPORT RATE", 0, 0, 0, 1},
+    {"sys.log", "LOG LEVEL", 0, 2, 0, 1},
+    {"sys.deb_samp", "PRESS DEBOUNCE", 2, 32, 2, 1},
+    {"sys.deb_thr", "RELEASE DEBOUNCE", 32, 34, 32, 1},
+    {"led.mode", "LED EFFECT", 0, 2, 1, 1},
+    {"led.bri", "LED BRIGHTNESS", 0, 128, 128, 1},
+    {"led.hue", "LED HUE", 0, 360, 180, 1},
+    {"led.sat", "LED SATURATION", 0, 255, 255, 1},
+    {"led.rgb.hz", "LED REFRESH", 1, 100, 10, 1},
+};
+
+struct Choice { uint16_t value; const char *label; bool enabled = true; };
+// Values are InputMode's wire numbers. Modes answered by the HID fallback
+// name that fallback; Keyboard is not offered by the toolkit or this menu.
+constexpr Choice kModes[] = {
+    {0, "XInput"}, {1, "Switch (HID)"}, {2, "PS3 (HID)"},
+    {3, "Keyboard (unsupported)", false}, {4, "PS4"}, {5, "Xbox One"},
+    {13, "PS5 (HID)"}, {14, "Generic HID"}, {15, "Switch Pro (HID)"},
+    {255, "Config (no USB)"}};
+constexpr Choice kSocd[] = {
+    {0, "Up priority"}, {1, "Neutral"}, {2, "Last input"},
+    {3, "First input"}, {4, "Bypass"}};
+constexpr Choice kBoolean[] = {{0, "Off"}, {1, "On"}};
+constexpr Choice kLog[] = {{0, "Info"}, {1, "Warning"}, {2, "Error"}};
+constexpr Choice kLed[] = {{0, "Off"}, {1, "Rainbow"}, {2, "Solid"}};
+constexpr const char *kTargets[TARGET_COUNT] = {
+    "UP", "DOWN", "LEFT", "RIGHT", "B1", "B2", "B3", "B4",
+    "L1", "R1", "L2", "R2", "S1", "S2", "L3", "R3",
+    "A1", "A2", "A3", "A4", "DU", "DD", "DL", "DR",
+    "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"};
+
+struct Choices { const Choice *rows; uint8_t count; };
+Choices choicesFor(uint8_t setting) {
+  switch (setting) {
+  case InputMode: return {kModes, 10};
+  case Socd: return {kSocd, 5};
+  case FourWay: return {kBoolean, 2};
+  case LogLevel: return {kLog, 3};
+  case LedMode: return {kLed, 3};
+  default: return {nullptr, 0};
+  }
+}
 
 struct Draft {
   bool initialized = false;
-  int values[COUNT] = {0, 50, 0, 8000};
+  int values[COUNT] = {};
   uint8_t targets[KEY_COUNT] = {};
 };
-
 Draft s_drafts[PROFILE_MAX + 1];
 
 Draft &draft(uint8_t profile) {
-  Draft &item = s_drafts[profile <= PROFILE_MAX ? profile : 0];
+  Draft &item = s_drafts[profile];
   if (!item.initialized) {
     item.initialized = true;
-    if (profile == model().profile_id) {
-      item.values[3] = (int)model().report_hz;
+    for (uint8_t i = 0; i < COUNT; ++i) {
+      item.values[i] = kFields[i].initial;
     }
-    for (uint8_t i = 0; i < KEY_COUNT; ++i) {
-      item.targets[i] = i;
-    }
+    std::fill_n(item.targets, KEY_COUNT, UNMAPPED);
   }
   return item;
 }
 
-void formatValue(uint8_t setting, int selected, char *out, size_t capacity) {
+void formatValue(uint8_t setting, int number, char *out, size_t capacity) {
+  const Choices choices = choicesFor(setting);
+  for (uint8_t i = 0; i < choices.count; ++i) {
+    if (choices.rows[i].value == number) {
+      std::snprintf(out, capacity, "%s", choices.rows[i].label);
+      return;
+    }
+  }
   switch (setting) {
-  case 0:
-    std::snprintf(out, capacity, "%s", kModes[std::clamp(selected, 0, 1)]);
+  case LedBrightness:
+    std::snprintf(out, capacity, "%d (%d%%)", number, number * 100 / 128);
     break;
-  case 1:
-    std::snprintf(out, capacity, "%d%%", selected);
+  case LedHue: std::snprintf(out, capacity, "%d deg", number); break;
+  case LedRefresh: std::snprintf(out, capacity, "%d Hz", number); break;
+  case PressDebounce:
+  case ReleaseDebounce:
+    std::snprintf(out, capacity, "%d scans", number);
     break;
-  case 2:
-    std::snprintf(out, capacity, "%s", kSocd[std::clamp(selected, 0, 2)]);
-    break;
-  default:
-    std::snprintf(out, capacity, "%d Hz", selected);
-    break;
+  default: std::snprintf(out, capacity, "%d", number); break;
   }
 }
 
 } // namespace
+
+const Field &field(uint8_t setting) {
+  return kFields[setting < COUNT ? setting : ReportRate];
+}
+
+bool editable(uint8_t profile, uint8_t setting) {
+  return profile > 0 && profile <= PROFILE_MAX && setting < COUNT &&
+         field(setting).key[0];
+}
+
+uint8_t inputCount() { return model().input_count; }
 
 uint8_t activeProfile() {
   return model().profile_id <= PROFILE_MAX
@@ -86,42 +138,76 @@ uint8_t activeProfile() {
 }
 
 const char *name(uint8_t setting) {
-  return setting < COUNT ? kNames[setting] : "";
+  return setting < COUNT ? field(setting).label : "";
 }
 
 int value(uint8_t profile, uint8_t setting) {
-  return setting < COUNT ? draft(profile).values[setting] : 0;
+  if (setting == ReportRate) {
+    return (int)model().report_hz;
+  }
+  return profile <= PROFILE_MAX && setting < COUNT
+      ? draft(profile).values[setting] : 0;
 }
 
 void format(uint8_t profile, uint8_t setting, char *out, size_t capacity) {
-  if (profile > PROFILE_MAX) {
-    std::snprintf(out, capacity, "%s", "--");
-    return;
+  if (setting == ReportRate) {
+    if (model().link && model().report_hz) {
+      std::snprintf(out, capacity, "%u Hz", (unsigned)model().report_hz);
+    } else {
+      std::snprintf(out, capacity, "--");
+    }
+  } else if (profile > PROFILE_MAX || setting >= COUNT) {
+    std::snprintf(out, capacity, "--");
+  } else {
+    formatValue(setting, value(profile, setting), out, capacity);
   }
-  formatValue(setting, value(profile, setting), out, capacity);
 }
 
-const char *keyName(uint8_t key) {
-  return key < KEY_COUNT ? kKeys[key] : "--";
+const char *keyName(uint8_t target) {
+  return target == UNMAPPED ? "Unmapped"
+      : target < TARGET_COUNT ? kTargets[target] : "--";
 }
 
 void formatButton(uint8_t key, char *out, size_t capacity) {
-  if (key < KEY_COUNT) {
+  if (key < inputCount()) {
     std::snprintf(out, capacity, "BTN%u", (unsigned)key);
   } else {
-    std::snprintf(out, capacity, "%s", "--");
+    std::snprintf(out, capacity, "--");
   }
 }
 
 uint8_t mapping(uint8_t profile, uint8_t key) {
   return profile <= PROFILE_MAX && key < KEY_COUNT
-      ? draft(profile).targets[key] : KEY_COUNT;
+      ? draft(profile).targets[key] : UNMAPPED;
+}
+
+bool setMapping(uint8_t profile, const uint8_t *targets, size_t count) {
+  if (profile > PROFILE_MAX || !targets || count != KEY_COUNT) {
+    return false;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    if (targets[i] >= TARGET_COUNT && targets[i] != UNMAPPED) {
+      return false;
+    }
+  }
+  std::copy_n(targets, KEY_COUNT, draft(profile).targets);
+  return true;
+}
+
+bool copyPreview(uint8_t source, uint8_t target) {
+  if (source > PROFILE_MAX || !target || target > PROFILE_MAX || source == target) {
+    return false;
+  }
+  draft(target) = draft(source);
+  return true;
 }
 
 void Editor::open(lv_obj_t *parent, uint8_t profile, const char *context,
-                  int setting) {
-  _profile = profile <= PROFILE_MAX ? profile : 0;
-  _setting = setting >= 0 && setting < COUNT ? (uint8_t)setting : 0;
+                  int setting, Group group) {
+  _profile = profile;
+  _group = group;
+  _setting = setting >= 0 && setting < COUNT ? (uint8_t)setting
+      : group == Group::Lighting ? LedMode : InputMode;
   _returnList = setting < 0;
   std::snprintf(_context, sizeof _context, "%s", context ? context : "");
   _dialog.open(parent);
@@ -134,37 +220,52 @@ void Editor::open(lv_obj_t *parent, uint8_t profile, const char *context,
 
 void Editor::list() {
   _choosing = false;
+  const uint8_t first = _group == Group::Lighting ? LedMode : InputMode;
+  const uint8_t end = _group == Group::Lighting ? COUNT : OPTIONS_COUNT;
   Widgets::DialogRow rows[COUNT];
-  char values[COUNT][24];
-  for (uint8_t i = 0; i < COUNT; ++i) {
+  char values[COUNT][32];
+  for (uint8_t i = first; i < end; ++i) {
     format(_profile, i, values[i], sizeof values[i]);
-    rows[i] = {i, name(i), values[i], false, _profile != 0};
+    rows[i - first] = {i, name(i), values[i], false, i != ReportRate};
   }
-  Widgets::DialogSpec spec{"Options", _profile ? _context : "Read-only",
-                           rows, COUNT, _setting};
+  Widgets::DialogSpec spec{
+      _group == Group::Lighting ? "RGB STRIP" : "Options",
+      _profile > PROFILE_MAX ? "Unavailable"
+          : _profile ? "Local draft" : "Read-only",
+      rows, (uint8_t)(end - first), (uint8_t)(_setting - first)};
   _dialog.show(spec);
 }
 
 void Editor::choices() {
   _choosing = true;
-  Widgets::DialogSpec spec{name(_setting), _profile ? _context : "Read-only"};
+  const bool enabled = editable(_profile, _setting);
+  Widgets::DialogSpec spec{name(_setting), !enabled ? "Read-only"
+      : field(_setting).reboot ? "Restart / draft" : "Local draft"};
   const int current = value(_profile, _setting);
-  if (_setting == 1) {
+  const Choices choices = choicesFor(_setting);
+  if (!choices.count) {
     spec.kind = Widgets::DialogKind::Number;
     spec.value = current;
-    spec.unit = "%";
+    spec.minimum = field(_setting).minimum;
+    spec.maximum = field(_setting).maximum;
+    spec.step = field(_setting).step;
+    spec.unit = _setting == LedHue ? " deg"
+        : _setting == LedRefresh || _setting == ReportRate ? " Hz"
+        : _setting == PressDebounce || _setting == ReleaseDebounce
+          ? " scans" : "";
+    if (!enabled) {
+      spec.minimum = spec.maximum = current;
+    }
     _dialog.show(spec);
     return;
   }
-  Widgets::DialogRow rows[4];
-  char labels[4][24];
-  spec.count = _setting == 0 ? 2 : (_setting == 2 ? 3 : 4);
-  for (uint8_t i = 0; i < spec.count; ++i) {
-    const int candidate = _setting == 3 ? kRates[i] : i;
-    formatValue(_setting, candidate, labels[i], sizeof labels[i]);
-    rows[i] = {(uint16_t)candidate, labels[i], "",
-               candidate == current, _profile != 0};
-    if (candidate == current) {
+  Widgets::DialogRow rows[10];
+  spec.count = choices.count;
+  for (uint8_t i = 0; i < choices.count; ++i) {
+    const Choice &candidate = choices.rows[i];
+    rows[i] = {candidate.value, candidate.label, "",
+               candidate.value == current, enabled && candidate.enabled};
+    if (candidate.value == current) {
       spec.selected = i;
     }
   }
@@ -173,7 +274,7 @@ void Editor::choices() {
 }
 
 void Editor::accept() {
-  if (!_dialog.canAccept() || !_profile) {
+  if (!_dialog.canAccept()) {
     return;
   }
   if (!_choosing) {
@@ -181,8 +282,11 @@ void Editor::accept() {
     choices();
     return;
   }
-  draft(_profile).values[_setting] =
-      _setting == 1 ? _dialog.value() : _dialog.selectedId();
+  if (!editable(_profile, _setting)) {
+    return;
+  }
+  draft(_profile).values[_setting] = choicesFor(_setting).count
+      ? _dialog.selectedId() : _dialog.value();
   if (_returnList) {
     list();
   } else {
@@ -199,8 +303,11 @@ void Editor::back() {
 }
 
 void MappingEditor::open(lv_obj_t *parent, uint8_t profile, int key) {
-  _profile = profile <= PROFILE_MAX ? profile : 0;
-  _key = key >= 0 && key < KEY_COUNT ? (uint8_t)key : 0;
+  if (!inputCount()) {
+    return;
+  }
+  _profile = profile;
+  _key = key >= 0 && key < inputCount() ? (uint8_t)key : 0;
   _returnList = key < 0;
   _dialog.open(parent);
   if (_returnList) {
@@ -214,39 +321,53 @@ void MappingEditor::list() {
   _choosing = false;
   Widgets::DialogRow rows[KEY_COUNT];
   char labels[KEY_COUNT][16];
-  for (uint8_t i = 0; i < KEY_COUNT; ++i) {
+  for (uint8_t i = 0; i < inputCount(); ++i) {
     formatButton(i, labels[i], sizeof labels[i]);
-    rows[i] = {i, labels[i], keyName(mapping(_profile, i)),
-               false, _profile != 0, true};
+    rows[i] = {i, labels[i], keyName(mapping(_profile, i)), false, true, true};
   }
-  Widgets::DialogSpec spec{"Mapping", _profile ? "Preview" : "Read-only",
-                           rows, KEY_COUNT, _key};
+  Widgets::DialogSpec spec{"Mapping", _profile > PROFILE_MAX ? "Unavailable"
+                           : _profile ? "Local draft" : "Read-only",
+                           rows, inputCount(), _key};
   _dialog.show(spec);
 }
 
 void MappingEditor::choices() {
   _choosing = true;
-  Widgets::DialogRow rows[KEY_COUNT];
+  Widgets::DialogRow rows[TARGET_COUNT + 1];
   const uint8_t current = mapping(_profile, _key);
-  for (uint8_t i = 0; i < KEY_COUNT; ++i) {
-    rows[i] = {i, keyName(i), "", i == current, _profile != 0};
+  const bool enabled = _profile > 0 && _profile <= PROFILE_MAX;
+  for (uint8_t i = 0; i <= TARGET_COUNT; ++i) {
+    const uint8_t target = i == TARGET_COUNT ? UNMAPPED : i;
+    rows[i] = {target, keyName(target), "", target == current, enabled};
   }
   char title[32];
   char button[16];
   formatButton(_key, button, sizeof button);
   std::snprintf(title, sizeof title, "%s / Target", button);
-  Widgets::DialogSpec spec{title, _profile ? "Preview" : "Read-only",
-                           rows, KEY_COUNT, current};
+  Widgets::DialogSpec spec{title, enabled ? "Local draft" : "Read-only",
+                           rows, TARGET_COUNT + 1,
+                           current == UNMAPPED ? TARGET_COUNT : current};
   _dialog.show(spec);
 }
 
 void MappingEditor::accept() {
-  if (!_dialog.canAccept() || !_profile) {
+  if (!_dialog.canAccept()) {
+    return;
+  }
+  if (!inputCount() || (_choosing && _key >= inputCount())) {
+    close();
     return;
   }
   if (!_choosing) {
     _key = (uint8_t)_dialog.selectedId();
+    if (_key >= inputCount()) {
+      list();
+      return;
+    }
     choices();
+    return;
+  }
+  if (!_profile || _profile > PROFILE_MAX) {
     return;
   }
   draft(_profile).targets[_key] = (uint8_t)_dialog.selectedId();

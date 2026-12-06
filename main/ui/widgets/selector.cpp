@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "ui/spring.h"
 #include "ui/theme.h"
@@ -67,8 +68,11 @@ void Selector::build(lv_obj_t *parent, int x, int y, int width, int height,
   lv_obj_set_size(_list, width - 14, std::max(1, (int)_count) * kPitch);
   lv_obj_remove_flag(_list, LV_OBJ_FLAG_SCROLLABLE);
   for (uint8_t i = 0; i < _count; ++i) {
+    std::snprintf(_names[i], sizeof _names[i], "%s", labels[i]);
+  }
+  _first = -1;
+  for (uint8_t i = 0; i < std::min(_count, VISIBLE); ++i) {
     _labels[i].build(_list, 8, i * kPitch + 5, width - 30, 24, true);
-    _labels[i].set(labels[i]);
   }
   select(_selected, false);
 }
@@ -82,10 +86,7 @@ void Selector::select(uint8_t selected, bool animate) {
     return;
   }
   _selected = target;
-  for (uint8_t i = 0; i < _count; ++i) {
-    const bool focused = i == _selected;
-    _labels[i].style(focused, focused);
-  }
+  layout();
   if (animate) {
     Spring::run(this, Spring::COLUMN, _scroll, (float)_selected, scrolled);
   } else {
@@ -105,6 +106,18 @@ void Selector::layout() {
   if (!_list) {
     return;
   }
+  const int first = std::clamp((int)std::floor(_scroll) - 2, 0,
+                               std::max(0, (int)_count - VISIBLE));
+  for (uint8_t i = 0; i < std::min(_count, VISIBLE); ++i) {
+    const int at = first + i;
+    if (_first != first) {
+      _labels[i].set(_names[at]);
+      lv_obj_set_y(lv_obj_get_child(_list, i), at * kPitch + 5);
+    }
+    const bool focused = at == _selected;
+    _labels[i].style(focused, focused);
+  }
+  _first = first;
   lv_obj_set_y(_list, (int)std::lround((_height - kPitch) / 2.0f -
                                      _scroll * kPitch));
   const float progress = _count > 1

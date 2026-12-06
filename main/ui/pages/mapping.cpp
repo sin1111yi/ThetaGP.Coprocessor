@@ -38,15 +38,22 @@ lv_obj_t *s_position;
 } // namespace
 
 void drawMapping(lv_obj_t *parent, uint8_t selected) {
-  static_assert(Settings::KEY_COUNT <= Widgets::Selector::CAPACITY);
+  const uint8_t count = Settings::inputCount();
+  if (!count) {
+    Theme::text(parent, "INPUT COUNT UNKNOWN", &lv_font_montserrat_14,
+                Theme::TEXT, 8, 24, 388);
+    Theme::text(parent, "Waiting for board configuration", &lv_font_montserrat_12,
+                Theme::MUTED, 8, 52, 388);
+    return;
+  }
   char names[Settings::KEY_COUNT][16];
   const char *labels[Settings::KEY_COUNT];
-  for (uint8_t i = 0; i < Settings::KEY_COUNT; ++i) {
+  for (uint8_t i = 0; i < count; ++i) {
     Settings::formatButton(i, names[i], sizeof names[i]);
     labels[i] = names[i];
   }
   s_selector.build(parent, 0, 0, 186, 108, labels,
-                    Settings::KEY_COUNT, selected);
+                    count, selected);
   lv_obj_t *detail = Theme::surface(parent, 200, 0, 204, 108);
   lv_obj_remove_flag(detail, LV_OBJ_FLAG_SCROLLABLE);
   s_source.build(detail, 12, 7, 124, 26);
@@ -72,7 +79,7 @@ void refreshMapping(uint8_t selected, bool animate) {
       Settings::keyName(Settings::mapping(Settings::activeProfile(), selected)));
   char position[16];
   std::snprintf(position, sizeof position, "%u/%u",
-                (unsigned)selected + 1, (unsigned)Settings::KEY_COUNT);
+                (unsigned)selected + 1, (unsigned)Settings::inputCount());
   lv_label_set_text(s_position, position);
 }
 

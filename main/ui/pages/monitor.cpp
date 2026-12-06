@@ -37,7 +37,7 @@ void drawMonitor(lv_obj_t *parent, uint8_t selected) {
   Theme::text(profile, m.profile_name, &lv_font_montserrat_20,
                Theme::TEXT, 12, 30, 170);
   char position[32];
-  std::snprintf(position, sizeof position, "%u / %u profiles",
+  std::snprintf(position, sizeof position, "ID %u / %u stored",
                  (unsigned)m.profile_id, (unsigned)m.profile_count);
   Theme::text(profile, position, &lv_font_montserrat_12,
                Theme::MUTED, 12, 71, 170);

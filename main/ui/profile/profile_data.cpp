@@ -32,24 +32,26 @@ namespace ThetaGP::Ui::Profile::Data {
 namespace {
 
 const char *const kMenuNames[kMenuRows] = {
-    "NAME", "STATE", "MAPPING", "OPTIONS", "LIGHTING"};
+    "NAME", "STATE", "ACTIVATE", "MAPPING", "OPTIONS", "RGB STRIP"};
 
 void menuLine(uint8_t name, int row, char label[40], char value[40]) {
   std::snprintf(label, 40, "%s", kMenuNames[row]);
-  if (isPlus(name)) {
-    std::snprintf(value, 40, "%s", row == 0 ? "New" : "--");
-    return;
-  }
   switch (row) {
-  case 0:
+  case Name:
     nameLabel(name, value, 40);
     break;
-  case 1:
+  case State:
     std::snprintf(value, 40, "%s", isFactory(name) ? "Read-only"
                                     : isActive(name) ? "In use" : "Stored");
     break;
-  case 2:
-  case 3:
+  case Activate:
+    std::snprintf(label, 40, "%s", isActive(name) ? "ACTIVE" : "ACTIVATE");
+    std::snprintf(value, 40, "%s", isActive(name) ? LV_SYMBOL_OK
+                                                : LV_SYMBOL_RIGHT);
+    break;
+  case Mapping:
+  case Options:
+  case Lighting:
     std::snprintf(value, 40, "%s", LV_SYMBOL_RIGHT);
     break;
   default:
@@ -61,35 +63,63 @@ void menuLine(uint8_t name, int row, char label[40], char value[40]) {
 } // namespace
 
 uint8_t profileCount() {
-  static_assert(Settings::PROFILE_MAX + 2 == kNamesMax);
-  return (uint8_t)std::min<uint32_t>(model().profile_count,
-                                    Settings::PROFILE_MAX);
+  return model().listed_profiles ? model().listed_profiles : 1;
 }
 
-bool isFactory(uint8_t index) { return index == 0; }
+uint8_t profileId(uint8_t index) {
+  if (index >= profileCount()) {
+    return UINT8_MAX;
+  }
+  return model().listed_profiles ? model().profiles[index].id
+                                : Settings::activeProfile();
+}
 
-bool isPlus(uint8_t index) { return index == profileCount() + 1; }
+bool listComplete() { return model().listed_profiles != 0; }
 
-uint8_t nameCount() { return profileCount() + 2; }
+bool isFactory(uint8_t index) { return profileId(index) == 0; }
+
+bool isNew(uint8_t index) { return index == profileCount(); }
+
+uint8_t nameCount() { return profileCount() + 1; }
 
 void nameLabel(uint8_t index, char *out, size_t cap) {
   const Model &m = model();
-  if (isFactory(index)) {
+  if (isNew(index)) {
+    std::snprintf(out, cap, "%s", "+ NEW PROFILE");
+  } else if (isFactory(index)) {
     std::snprintf(out, cap, "%s", "Default");
-  } else if (isPlus(index)) {
-    std::snprintf(out, cap, "%s", "New profile");
-  } else if (index == m.profile_id) {
+  } else if (profileId(index) == m.profile_id) {
     std::snprintf(out, cap, "%s", m.profile_name);
+  } else if (m.listed_profiles && index < m.listed_profiles) {
+    std::snprintf(out, cap, "%s", m.profiles[index].name);
   } else {
-    std::snprintf(out, cap, "Profile %u", (unsigned)index);
+    std::snprintf(out, cap, "--");
   }
 }
 
 bool isActive(uint8_t index) {
-  return !isPlus(index) && index == model().profile_id;
+  return profileId(index) == model().profile_id;
 }
 
 void menuBlock(uint8_t name, char out[kRows][2][40], int top) {
+  if (isNew(name)) {
+    const char *labels[] = {"ACTION", "SOURCE", "SLOTS", ""};
+    const char *values[] = {"Create profile", "Existing profile", "", ""};
+    for (int i = 0; i < kRows; ++i) {
+      std::snprintf(out[i][0], 40, "%s", labels[i]);
+      std::snprintf(out[i][1], 40, "%s", values[i]);
+    }
+    if (listComplete()) {
+      unsigned users = 0;
+      for (uint8_t i = 0; i < model().listed_profiles; ++i) {
+        users += model().profiles[i].id != 0;
+      }
+      std::snprintf(out[2][1], 40, "%u free", 15 - users);
+    } else {
+      std::snprintf(out[2][1], 40, "%s", "Unknown");
+    }
+    return;
+  }
   for (int i = 0; i < kRows; ++i) {
     const int row = top + i;
     if (row >= 0 && row < kMenuRows) {

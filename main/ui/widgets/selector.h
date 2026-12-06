@@ -32,7 +32,7 @@ namespace ThetaGP::Ui::Widgets {
 // callers own selection and call drop() before cleaning the parent.
 class Selector {
 public:
-  static constexpr uint8_t CAPACITY = 16;
+  static constexpr uint8_t CAPACITY = 32;
 
   void build(lv_obj_t *parent, int x, int y, int width, int height,
              const char *const *labels, uint8_t count, uint8_t selected);
@@ -40,11 +40,14 @@ public:
   void drop();
 
 private:
+  static constexpr uint8_t VISIBLE = 5;
   static void scrolled(void *key, float value);
   void layout();
   lv_obj_t *_list = nullptr;
   lv_obj_t *_thumb = nullptr;
-  IndexedLabel _labels[CAPACITY];
+  IndexedLabel _labels[VISIBLE];
+  char _names[CAPACITY][32] = {};
+  int _first = -1;
   uint8_t _count = 0;
   uint8_t _selected = 0;
   int _height = 0;

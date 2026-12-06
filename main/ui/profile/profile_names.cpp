@@ -54,7 +54,7 @@ lv_obj_t *s_cards[Data::kNamesMax] = {};
 lv_obj_t *s_titles[Data::kNamesMax] = {};
 lv_obj_t *s_thumb;
 
-void (*s_arrived)(uint8_t index);
+uint8_t s_selected;
 
 // The wheel's position: the cards and the thumb are laid out for it at every
 // frame.
@@ -76,9 +76,6 @@ void settled(void *key) {
   }
   s_scroll = (float)row;
   layout();
-  if (s_arrived != nullptr) {
-    s_arrived((uint8_t)row);
-  }
 }
 
 float rel(int i) { return (float)i - s_scroll; }
@@ -86,8 +83,7 @@ float rel(int i) { return (float)i - s_scroll; }
 } // namespace
 
 void layout(void) {
-  int chosen = (int)std::floor(s_scroll + 0.5f);
-  chosen = ((chosen % s_count) + s_count) % s_count;
+  const int chosen = s_selected;
 
   for (int i = 0; i < s_count; ++i) {
     const float away = rel(i);
@@ -133,6 +129,7 @@ void layout(void) {
 
 void build(lv_obj_t *parent, uint8_t count, int at) {
   s_count = count;
+  s_selected = (uint8_t)at;
   s_scroll = (float)at;
 
   for (int i = 0; i < s_count; ++i) {
@@ -166,9 +163,9 @@ void build(lv_obj_t *parent, uint8_t count, int at) {
   layout();
 }
 
-void slide(int step, void (*arrived)(uint8_t index)) {
-  s_arrived = arrived;
-  Spring::run(&s_scroll, Spring::CARDS, s_scroll, s_scroll + (float)step,
+void slide(uint8_t target) {
+  s_selected = target;
+  Spring::run(&s_scroll, Spring::CARDS, s_scroll, (float)target,
               scrolled, settled);
 }
 

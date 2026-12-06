@@ -60,11 +60,6 @@ void drawMapping(lv_obj_t *parent, uint8_t selected);
 // Mapping keeps its selector alive while navigating so it can spring-scroll.
 void refreshMapping(uint8_t selected, bool animate);
 void dropMapping();
-void drawProfiles(lv_obj_t *parent, uint8_t selected);
 void drawAbout(lv_obj_t *parent, uint8_t selected);
-
-// The name the profile list carries, which is also the name a profile takes
-// when its row is opened.
-const char *profileName(uint8_t index);
 
 } // namespace ThetaGP::Ui::Pages
